@@ -31,7 +31,12 @@ public static class MarginRounder
     /// <exception cref="OperationCanceledException">The caller requested cancellation.</exception>
     public static RoundingResult Round(
         decimal[,] cells, decimal[] rowTargets, decimal[] columnTargets,
-        int digits, CancellationToken cancellationToken = default)
+        int digits, CancellationToken cancellationToken = default) =>
+        RoundCore(cells, rowTargets, columnTargets, digits, cancellationToken, onPathAugmented: null);
+
+    internal static RoundingResult RoundCore(
+        decimal[,] cells, decimal[] rowTargets, decimal[] columnTargets,
+        int digits, CancellationToken cancellationToken, Action? onPathAugmented)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -107,7 +112,7 @@ public static class MarginRounder
         if (badRows.Count > 0 || badColumns.Count > 0)
             return new RoundingResult(RoundingStatus.MarginOutOfBounds, rowWitness: badRows, columnWitness: badColumns);
 
-        return Solve(snapshot, floors, costs, rowDemand, columnDemand, scale, digits, cancellationToken);
+        return Solve(snapshot, floors, costs, rowDemand, columnDemand, scale, digits, cancellationToken, onPathAugmented);
     }
 
     private static long ReadTargets(decimal[] targets, long[] scaledTargets, long scale, string parameter)
@@ -152,7 +157,7 @@ public static class MarginRounder
 
     private static RoundingResult Solve(
         decimal[,] snapshot, long[,] floors, long[,] costs, long[] rowDemand, long[] columnDemand,
-        long scale, int digits, CancellationToken cancellationToken)
+        long scale, int digits, CancellationToken cancellationToken, Action? onPathAugmented)
     {
         int rows = rowDemand.Length;
         int columns = columnDemand.Length;
@@ -181,7 +186,7 @@ public static class MarginRounder
                 }
             }
 
-            if (!network.TrySend(flow, cancellationToken))
+            if (!network.TrySend(flow, cancellationToken, onPathAugmented))
             {
                 return new RoundingResult(
                     RoundingStatus.JointlyInfeasible,

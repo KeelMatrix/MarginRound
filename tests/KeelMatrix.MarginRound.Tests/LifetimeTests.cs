@@ -13,7 +13,7 @@ public sealed class LifetimeTests
     }
 
     [Fact]
-    public async Task CancellationDuringLargeSolveCarriesCallerToken()
+    public void CancellationDuringLargeSolveCarriesCallerToken()
     {
         const int size = 64;
         var cells = new decimal[size, size];
@@ -25,21 +25,16 @@ public sealed class LifetimeTests
 
         decimal[] targets = Enumerable.Repeat(63m, size).ToArray();
         using var source = new CancellationTokenSource();
-        using var started = new ManualResetEventSlim();
-        var solve = Task.Factory.StartNew(() =>
-        {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            started.Set();
-            var error = Assert.Throws<OperationCanceledException>(
-                () => MarginRounder.Round(cells, targets, targets, 0, source.Token));
-            return (error.CancellationToken, Allocated: GC.GetAllocatedBytesForCurrentThread() - before);
-        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        int completedPaths = 0;
+        var error = Assert.Throws<OperationCanceledException>(() =>
+            MarginRounder.RoundCore(cells, targets, targets, 0, source.Token, onPathAugmented: () =>
+            {
+                completedPaths++;
+                source.Cancel();
+            }));
 
-        Assert.True(started.Wait(TimeSpan.FromSeconds(5)));
-        source.CancelAfter(TimeSpan.FromMilliseconds(20));
-        var (token, allocated) = await solve;
-        Assert.Equal(source.Token, token);
-        Assert.True(allocated >= cells.Length * sizeof(decimal), "Cancellation must occur after operation allocation.");
+        Assert.Equal(source.Token, error.CancellationToken);
+        Assert.Equal(1, completedPaths);
         Assert.All(cells.Cast<decimal>(), value => Assert.Equal(0.5m, value));
         Assert.All(targets, target => Assert.Equal(63m, target));
     }

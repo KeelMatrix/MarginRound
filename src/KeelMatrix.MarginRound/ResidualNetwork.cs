@@ -36,7 +36,7 @@ internal sealed class ResidualNetwork
         return edge;
     }
 
-    internal bool TrySend(int remaining, CancellationToken cancellationToken)
+    internal bool TrySend(int remaining, CancellationToken cancellationToken, Action? onPathAugmented)
     {
         while (remaining > 0)
         {
@@ -63,6 +63,7 @@ internal sealed class ResidualNetwork
             }
 
             remaining--;
+            onPathAugmented?.Invoke();
         }
 
         return true;
