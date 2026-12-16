@@ -171,6 +171,20 @@ foreach ($ending in @("`n", "`r`n")) {
     $stableQuery = '[![Current status](https://img.shields.io/static/v1?message=Stable&label=Release&color=green)](https://example.com)'
     $buildBadge = '![Build](https://img.shields.io/static/v1?label=Build&message=Pending&color=yellow)'
     Assert-Accepted $log ("$stable $stableQuery $buildBadge`n`n$compatibility`n`n$readme".Replace("`n", $ending))
+    foreach ($copy in @(
+        'The package is not available until .NET 11 when using Native AOT.',
+        "The package is not available until .NET 11`nwhen using **Native AOT**.",
+        'The package is not available for Native AOT until .NET 11.',
+        'The package is not available until .NET 11 (for Native AOT).',
+        'The package is not available until .NET 11 (Native AOT only).',
+        'The package is not available until next week on unsupported platforms.',
+        'The package is not available from NuGet, for Native AOT until runtime support is added.',
+        'The package is not available from NuGet and for installation on unsupported platforms.'
+    )) {
+        $variant = "$copy`n`n$readme".Replace("`n", $ending)
+        Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $variant $install | Out-Null
+        Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $variant | Out-Null
+    }
     $conditionalExample = "~~~csharp`n#if NET8_0`nusing KeelMatrix.MarginRound;`n#endif`n~~~"
     Assert-Accepted $log ($readme.Replace($firstExample, $conditionalExample).Replace("`n", $ending))
     $importedSource = "  using System; // Required for Console`n`tusing KeelMatrix.MarginRound;`nConsole.WriteLine(1);"
@@ -178,18 +192,33 @@ foreach ($ending in @("`n", "`r`n")) {
     $alternateReadme = $importedReadme.Replace('~~~', $fence + [char]96).Replace("`n", $ending)
     $sources = @(Get-MatchingReadmeExamples $alternateReadme $importedReadme 'KeelMatrix.MarginRound' '0.1.0')
     if ($sources[0] -cne $importedSource) { throw 'README extraction changed the C# import indentation or comment.' }
+    $spacedImports = $importedSource.Replace("`tusing ", "  using ") + "`n// Keep`ttabs inside source lines."
+    $spacedReadme = $readme.Replace($firstExample, "~~~csharp`n$spacedImports`n~~~")
+    $indentedImports = '   ' + "~~~~csharp`n$spacedImports".Replace("`n", "`n   ") + "`n~~~~"
+    $alternateReadme = $readme.Replace($firstExample, "Run this example.`n`n$indentedImports").Replace("`n", $ending)
+    $sources = @(Get-MatchingReadmeExamples $spacedReadme $alternateReadme 'KeelMatrix.MarginRound' '0.1.0')
+    if ($sources[0] -cne $spacedImports) { throw 'An indented fence changed the C# import indentation or comment.' }
 
     foreach ($replacement in @(
         $firstExample.Replace($fence, '~~~'),
         $firstExample.Replace($fence, $fence + [char]96),
-        ('   ' + $firstExample.Replace("`n", "`n   "))
+        ('   ' + $firstExample.Replace("`n", "`n   ")),
+        "Run this example.`n`n   ~~~~csharp`n   Console.WriteLine(1);`n   ~~~~",
+        "Run this example.`n   ~~~~csharp`nConsole.WriteLine(1);`n~~~~",
+        "Run this example.`n~~~csharp`nConsole.WriteLine(1);`n   ~~~~",
+        "Run this example.`n ~~~csharp`n Console.WriteLine(1);`n  ~~~",
+        "Run this example.`n`n  ${fence}csharp`n  Console.WriteLine(1);`n$fence"
     )) {
         $variant = $readme.Replace($firstExample, $replacement).Replace("`n", $ending)
         Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $variant | Out-Null
         Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $variant $install | Out-Null
-        $examples = @(Get-MatchingReadmeExamples $variant $readme 'KeelMatrix.MarginRound' '0.1.0')
-        if ($examples.Count -ne 3 -or ($examples -join '|') -cne 'Console.WriteLine(1);|Console.WriteLine(2);|Console.WriteLine(3);') {
-            throw 'README extraction must preserve the three examples and their order across fence formats and line endings.'
+        foreach ($examples in @(
+            ,@(Get-MatchingReadmeExamples $variant $readme 'KeelMatrix.MarginRound' '0.1.0')
+            ,@(Get-MatchingReadmeExamples $readme $variant 'KeelMatrix.MarginRound' '0.1.0')
+        )) {
+            if ($examples.Count -ne 3 -or ($examples -join '|') -cne 'Console.WriteLine(1);|Console.WriteLine(2);|Console.WriteLine(3);') {
+                throw 'README extraction must preserve the three examples and their order across fence formats and line endings.'
+            }
         }
     }
     $readmeCases = @(
@@ -247,6 +276,9 @@ foreach ($ending in @("`n", "`r`n")) {
         @{ Name = 'unsupported second shell command'; Text = "$readme`n`n~~~sh`nother-tool install KeelMatrix.MarginRound 0.1.9`n~~~" }
         @{ Name = 'unclosed usage fence'; Text = "$readme`n`n## Usage`n`n~~~csharp`nusing System;" }
         @{ Name = 'nested usage fence'; Text = "$readme`n`n> ~~~csharp`n> using System;`n> ~~~" }
+        @{ Name = 'list-nested usage fence'; Text = "$readme`n`n- Run:`n`n  ~~~~csharp`n  using System;`n  ~~~~" }
+        @{ Name = 'too-short usage closer'; Text = "$readme`n`n   ~~~~csharp`n   using System;`n   ~~~" }
+        @{ Name = 'different usage closer'; Text = "$readme`n`n   ~~~~csharp`n   using System;`n   $fence" }
         @{ Name = 'missing example'; Text = $readme.Replace($firstExample, '') }
         @{ Name = 'extra example'; Text = "$readme`n`n$firstExample" }
         @{ Name = 'empty example'; Text = $readme.Replace('Console.WriteLine(1);', '') }
@@ -335,6 +367,23 @@ foreach ($ending in @("`n", "`r`n")) {
         "The package isn't available to install yet.",
         "The package isn't yet available on NuGet.",
         'KeelMatrix.MarginRound is unavailable.',
+        'The package is not available (yet).',
+        'The package is not available (from NuGet.org).',
+        'The package is not available from NuGet or for installation.',
+        "The package is **not available** from [NuGet.org](https://www.nuget.org/)`nand for installation.",
+        'The package is not available, so use the source checkout.',
+        'The package is not available, so use the source checkout for Native AOT.',
+        'The package is not available, use the source checkout for Native AOT.',
+        'The package is not available and the sample for Native AOT is ready.',
+        'The package is not available. For Native AOT, use the source checkout.',
+        'The package is not available until tomorrow (the source example runs on Linux).',
+        'The package is not available until tomorrow.',
+        "The NuGet package isn’t currently available on NuGet (yet).",
+        'The package is currently unavailable at the moment.',
+        'The package is not available from NuGet, at present.',
+        'The package is scheduled for publication next week.',
+        'The package is currently planned for release next week.',
+        'Publication of the package is scheduled to begin next week.',
         'The package is not available from NuGet.org yet, but Native AOT support is planned.',
         'The package is unavailable at this time.',
         'KeelMatrix.MarginRound will be released after approval.',

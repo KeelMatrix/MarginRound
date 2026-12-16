@@ -1,3 +1,14 @@
+Add-Type -AssemblyName Markdig.Signed
+
+# Preserve PowerShell's Markdown extensions except definition lists, which can
+# take precedence over an indented tilde fence following a paragraph.
+$readmeMarkdownBuilder = [Markdig.MarkdownExtensions]::UseAdvancedExtensions([Markdig.MarkdownPipelineBuilder]::new())
+[void] $readmeMarkdownBuilder.Extensions.RemoveAll({
+    param($extension)
+    $extension -is [Markdig.Extensions.DefinitionLists.DefinitionListExtension]
+})
+$readmeMarkdownPipeline = $readmeMarkdownBuilder.Build()
+
 function Get-MarkdownInlines($Inline) {
     for ($node = $Inline.FirstChild; $null -ne $node; $node = $node.NextSibling) {
         ,$node
@@ -155,28 +166,38 @@ function Test-UnfinishedReadmeStatus([string] $Text, [string] $PackageId) {
     $statusLabel = "(?:status|nuget(?: package)?|$publication(?: status)?)\s*:\s*"
     $unavailable = "(?:(?:isn't\s+|is\s+${time}not\s+)${time}available|is\s+${time}unavailable)"
     $availability = "(?:$unavailable|${future}(?:(?:be|become) available|be made available)|${unpublished}made available)"
-    $distribution = '(?:(?:on|from) nuget(?:\.org)?|for installation|to install)'
-    $timing = "(?:$timeWord|at this time|at present|right now|soon|later|tomorrow|next (?:week|month|year))"
-    $packageWideScope = "(?:\s+(?:$timing|$distribution))*(?:\s+(?:until|after|before|by)\s+.+)?"
+    $plannedRelease = "(?:$package\s+${time}is\s+${time}$plans\s+for\s+(?:publication|release)\b|" +
+        "$publication\s+${time}is\s+${time}$plans(?:\s+(?:for|on|to (?:begin|start))\b|$))"
+    $platformOrFeature = '(?:native aot|trimming|single-file publishing|windows|linux|macos|android|ios|' +
+        '\.net(?: framework| standard)?(?: \d+(?:\.\d+)*)?|(?:un)?supported (?:platforms?|runtimes?|frameworks?))'
+    $limit = "\b(?:on|for|with|when (?:using|targeting))\s+$platformOrFeature\b|\($platformOrFeature(?: only)?\)"
+    $unfinishedStatus = @(
+        "^(?:$statusLabel)?$waiting\s+$approval"
+        "^${statusLabel}pending\b"
+        "$publication(?:\s+status)?[\s:=/-]+${time}(?:is\s+$time)?$waiting\b"
+        "$package\s+${time}(?:is\s+$time)?$waiting\s+$approval"
+        "$subject\s+${time}${future}(?:be\s+$publicationAction|ship)\b"
+        "$subject\s+${time}$unpublished$publicationAction\b"
+        $plannedRelease
+        "$publication\s+${time}(?:will\s+(?:follow|require|wait for)|requires)\s+$approval"
+        "(?:$subject\s+${time}$availability|^(?:$statusLabel)?not yet available)\b"
+    ) -join '|'
 
-    # Keep periods in package IDs and feed names inside the clause.
-    foreach ($part in $text -split '[.!?](?=\s|$)|;|,?\s+(?:and|but|because|while|although)\s+') {
+    # Separate assertions and instructions while keeping coordinated qualifiers with their predicate.
+    $qualifierStart = "(?:at|on|from|for|to|with|using|when|until|after|before|by|" +
+        "$timeWord|later|soon|temporarily|tomorrow|next)\b"
+    $coordinator = '(?:and|or|while)'
+    $boundary = "[.!?](?=\s|$)|;|,?\s+(?:but|because|although|so(?! far\b))\s+|" +
+        "(?:,?\s+$coordinator\s+|,\s*)(?!\s|\(|$qualifierStart|$coordinator\b)"
+    $parentheticalAside = "\(\s*(?!\s|$qualifierStart|$platformOrFeature(?: only)?\s*\))[^()]*\)"
+    foreach ($part in $text -split $boundary) {
         $clause = $part.Trim()
-        if ($clause -match "^(?:$statusLabel)?$waiting\s+$approval" -or
-            $clause -match "^${statusLabel}pending\b" -or
-            $clause -match "$publication(?:\s+status)?[\s:=/-]+${time}(?:is\s+$time)?$waiting\b" -or
-            $clause -match "$package\s+${time}(?:is\s+$time)?$waiting\s+$approval" -or
-            $clause -match "$subject\s+${time}${future}(?:be\s+$publicationAction|ship)\b" -or
-            $clause -match "$subject\s+${time}$unpublished$publicationAction\b" -or
-            $clause -match "$publication\s+${time}is\s+${time}$plans(?:\s+(?:for|on)\b|$)" -or
-            $clause -match "$publication\s+${time}(?:will\s+(?:follow|require|wait for)|requires)\s+$approval") {
-            return $true
-        }
-        # Package-wide availability has no scope or refers to the feed, installation, or time.
-        if ($clause -match "(?:$subject\s+${time}$availability|^(?:$statusLabel)?not yet available)\b(?<scope>.*)$" -and
-            $Matches.scope -match "^$packageWideScope$") {
-            return $true
-        }
+        $status = [regex]::Match($clause, $unfinishedStatus, 'IgnoreCase')
+        if (-not $status.Success) { continue }
+
+        # Look for an attached limit across the whole qualifier, including after timing.
+        $qualifier = $clause.Substring($status.Index + $status.Length) -replace $parentheticalAside, ' '
+        if ($qualifier -notmatch $limit) { return $true }
     }
     return $false
 }
@@ -213,7 +234,7 @@ function Get-ReadmeExamples(
     [switch] $Finalized
 ) {
     $document = "The $Surface README"
-    $markdown = (ConvertFrom-Markdown -InputObject $Readme).Tokens
+    $markdown = [Markdig.Markdown]::Parse($Readme, $readmeMarkdownPipeline)
     $cli = 'dotnet[ \t]+(?:add[ \t]+package|package[ \t]+add)'
     # Apply the same recognition to visible Markdown and to C# source.
     $installer = '(?<![\w.-])(?:dotnet(?:\.exe)?\s+(?:add\b.*?\bpackage|package\s+add|tool\s+install)\b|' +
@@ -237,12 +258,12 @@ function Get-ReadmeExamples(
 
         foreach ($leaf in Get-MarkdownLeaves $block $document) {
             $text = if ($leaf -is [Markdig.Syntax.CodeBlock]) { $leaf.Lines.ToString() } else { Get-VisibleText $leaf.Inline $document }
-            if ($Finalized -and (Test-UnfinishedReadmeStatus $text $PackageId)) {
-                throw "Finalize the $Surface README before tagging."
-            }
             $recognitionText = $text -replace '[\\`^][ \t]*\r?\n', ' ' -replace '["''`\u2018\u2019\u201C\u201D]', '' -replace '\s+', ' '
             if ($leaf -isnot [Markdig.Syntax.CodeBlock]) {
                 if ($Finalized) {
+                    if (Test-UnfinishedReadmeStatus $text $PackageId) {
+                        throw "Finalize the $Surface README before tagging."
+                    }
                     foreach ($node in Get-MarkdownInlines $leaf.Inline) {
                         if ($node -is [Markdig.Syntax.Inlines.LinkInline] -and $node.IsImage) {
                             $status = Get-ReadmeImageStatus $node.Url
