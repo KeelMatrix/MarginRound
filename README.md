@@ -88,4 +88,4 @@ Package assets target `net8.0` and `netstandard2.0`. The execution targets for t
 
 MarginRound uses managed framework APIs and runs in memory without telemetry, logging, network access or persistence. Supply your own totals and a consistent unit for the whole table. The library applies no currency, accounting, tax or allocation policy.
 
-See [privacy](PRIVACY.md), [security reporting](SECURITY.md), and the [changelog](CHANGELOG.md).
+See the [privacy policy](PRIVACY.md), [private vulnerability reporting instructions](SECURITY.md#reporting-a-vulnerability), [changelog](CHANGELOG.md), and [contributor guide](CONTRIBUTING.md).

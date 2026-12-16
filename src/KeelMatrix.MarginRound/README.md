@@ -10,7 +10,7 @@ dotnet add package KeelMatrix.MarginRound --version 0.1.0
 
 ## Round a table to cents
 
-Give the library a rectangular table and one exact target per row and column. Each cell moves to its floor or ceiling at the requested precision. Among the tables that satisfy both margins, MarginRound minimizes the sum of the absolute differences from the original values.
+Pass the input table and its target totals in the same units. Set `digits: 2` to round to cents.
 
 ```csharp
 using System;
@@ -26,7 +26,7 @@ var table = result.Table!;
 Console.WriteLine(table[0, 0].ToString("0.00", CultureInfo.InvariantCulture)); // 0.01
 ```
 
-The resulting table is `{{0.01m, 0m}, {0m, 0.01m}}`. Its `TotalAbsoluteError` is `0.02m`. Results are immutable. Call `table.ToArray()` for a mutable copy.
+Use the table only on `Success`. Call `table.ToArray()` if you need to edit the result.
 
 ## Diagnose infeasible targets
 
@@ -42,13 +42,7 @@ Console.WriteLine(result.Status); // JointlyInfeasible
 Console.WriteLine(result.Table is null); // True
 ```
 
-| Status | What to check |
-| --- | --- |
-| `UnequalGrandTotals` | Compare the sums of the two target vectors. Witness lists are empty. |
-| `MarginOutOfBounds` | Check the witnessed rows and columns against their individual floor and ceiling sums. Both lists include every offending index. |
-| `JointlyInfeasible` | Check whether the rows and columns with fractional cells can satisfy the targets together. Witnesses are the rows and columns reachable from the source in the solver's final residual network. In the example, row 0 and column 0 are witnessed. |
-
-Witnesses are zero-based and sorted in ascending order. Success has empty witnesses. Infeasible results have no table.
+In this example, there is no fractional cell that can move the rounding unit from row 0 to column 1. Use the [status and witness guide](https://github.com/KeelMatrix/MarginRound#diagnose-infeasible-targets) to locate the constraint to revisit.
 
 ## Handle rejected input
 
@@ -68,16 +62,12 @@ catch (ArgumentOutOfRangeException error)
 }
 ```
 
-Use 1–64 rows and 1–64 columns, with matching target lengths and `digits` from 0 through 6. Cell magnitudes may be at most 1,000,000,000, with up to 12 fractional places after ignoring trailing zeros. Target magnitudes may be at most 64,000,000,000, and targets must already be exact at the requested precision. Invalid inputs throw argument exceptions. Negative values use mathematical floor and ceiling. Decimal scale and the sign bit of zero can change while preserving the numerical value.
+This cell has 13 fractional places. Check the parameter named in the exception against the [input limits](https://github.com/KeelMatrix/MarginRound#handle-rejected-input).
 
 ## Determinism and integration
 
 Equal-cost solutions follow the `ordered-ssp-v1` tie policy. See the [tie compatibility rules](https://github.com/KeelMatrix/MarginRound#determinism-and-integration) when comparing results across versions.
 
-Keep all input arrays stable until the synchronous call returns. Concurrent calls are supported on stable inputs. A canceled call throws `OperationCanceledException` with the supplied token.
+Keep the input arrays stable until the call returns. See the [supported runtimes and platforms](https://github.com/KeelMatrix/MarginRound#determinism-and-integration) before choosing a deployment target.
 
-Package assets target `net8.0` and `netstandard2.0`. The execution targets for this release are .NET 10 and .NET 11 on Windows x64, Linux glibc x64 and macOS arm64. Other runtime and architecture combinations, trimming and Native AOT are outside the supported matrix.
-
-MarginRound uses managed framework APIs and runs in memory without telemetry, logging, network access or persistence. Supply your own totals and a consistent unit for the whole table. The library applies no currency, accounting, tax or allocation policy.
-
-See the public [privacy policy](https://github.com/KeelMatrix/MarginRound/blob/main/PRIVACY.md) and [security reporting instructions](https://github.com/KeelMatrix/MarginRound/blob/main/SECURITY.md).
+MarginRound processes values in memory without telemetry. See the [privacy policy](https://github.com/KeelMatrix/MarginRound/blob/main/PRIVACY.md) and [private vulnerability reporting instructions](https://github.com/KeelMatrix/MarginRound/blob/main/SECURITY.md#reporting-a-vulnerability).
