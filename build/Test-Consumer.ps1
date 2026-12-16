@@ -16,23 +16,19 @@ try {
     try { $packedReadme = $reader.ReadToEnd() } finally { $reader.Dispose() }
 } finally { $archive.Dispose() }
 
-# Each standalone C# example has its own scope so it can reuse variable names.
-$nl = [string][char]10
 $rootReadme = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../README.md')
 $examples = Get-MatchingReadmeExamples $rootReadme $packedReadme $PackageId $Version
+$expectedOutput = @(
+    "Success`n0.01"
+    "JointlyInfeasible`nTrue"
+    'cells'
+)
 
-$program = @'
+# Exercise the selected asset/runtime and tie goldens in a separate program.
+$assetCheck = @'
 using System;
-using System.Globalization;
 using KeelMatrix.MarginRound;
-'@ + $nl
-foreach ($example in $examples) {
-    $statements = $example -replace '(?m)^using [\w.]+;\n', ''
-    $program += "{$nl$statements$nl}$nl"
-}
 
-# Exercise the selected asset/runtime and additional tie goldens in the same process.
-$program += @'
 var expectedFramework = args[0];
 var assembly = typeof(MarginRounder).Assembly;
 var target = (System.Runtime.Versioning.TargetFrameworkAttribute)Attribute.GetCustomAttribute(
@@ -74,7 +70,6 @@ if (ordered[0, 0] != 0.01m || ordered[0, 1] != 0.01m || ordered[1, 0] != 0.02m |
 New-Item -Path $Scratch -ItemType Directory | Out-Null
 Copy-Item -LiteralPath $Sdk -Destination $Scratch
 $escapedSource = [Security.SecurityElement]::Escape($PackageDirectory)
-$expectedOutput = 'Success|0.01|JointlyInfeasible|True|cells'
 
 foreach ($framework in $Frameworks) {
     foreach ($asset in @('net8.0', 'netstandard2.0')) {
@@ -82,7 +77,7 @@ foreach ($framework in $Frameworks) {
         New-Item -Path $directory -ItemType Directory | Out-Null
         Push-Location $directory
         try {
-            [IO.File]::WriteAllText((Join-Path $directory 'Program.cs'), $program)
+            $programFile = Join-Path $directory 'Program.cs'
             Set-Content -LiteralPath NuGet.config -Value @"
 <configuration>
   <packageSources>
@@ -105,6 +100,7 @@ foreach ($framework in $Frameworks) {
     <TargetFramework>$framework</TargetFramework>
     <RollForward>LatestPatch</RollForward>
     <OutputType>Exe</OutputType>
+    <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
@@ -125,13 +121,26 @@ foreach ($framework in $Frameworks) {
                 throw "NuGet did not select the $asset assembly."
             }
 
+            # Compile each extracted snippet as the only source in the consumer project.
+            for ($index = 0; $index -lt $examples.Count; $index++) {
+                [IO.File]::WriteAllText($programFile, $examples[$index])
+                $actual = @(dotnet run --project Consumer.csproj -c Release --no-restore)
+                $exampleLabel = "README example $($index + 1) for $framework/$asset"
+                if ($LASTEXITCODE) {
+                    throw "$exampleLabel failed to compile or run. Output: $($actual -join ', ')"
+                }
+                if (($actual -join "`n") -cne $expectedOutput[$index]) {
+                    throw "$exampleLabel produced unexpected output: $($actual -join ', ')"
+                }
+                Write-Host "$($exampleLabel): $($actual -join ', ')"
+            }
+
+            [IO.File]::WriteAllText($programFile, $assetCheck)
             $expectedFramework = if ($asset -ceq 'net8.0') { '.NETCoreApp,Version=v8.0' } else { '.NETStandard,Version=v2.0' }
             $runtimeMajor = ([version]($framework.Substring(3))).Major
-            $actual = @(dotnet run --project Consumer.csproj -c Release --no-restore -- $expectedFramework $runtimeMajor "$Version.0" "$Version+$Revision")
-            if ($LASTEXITCODE -or ($actual -join '|') -cne $expectedOutput) {
-                throw "Consumer failed for $framework/$asset. Output: $($actual -join ', ')"
-            }
-            Write-Host "$framework with $asset from local NuGet: $($actual -join ', ')"
+            dotnet run --project Consumer.csproj -c Release --no-restore -- $expectedFramework $runtimeMajor "$Version.0" "$Version+$Revision"
+            if ($LASTEXITCODE) { throw "Consumer assembly, runtime or tie check failed for $framework/$asset." }
+            Write-Host "Verified assembly, runtime and ties for $framework/$asset from local NuGet."
         } finally { Pop-Location }
     }
 }

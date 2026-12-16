@@ -162,10 +162,18 @@ foreach ($ending in @("`n", "`r`n")) {
     $setextHistory = "## Install`n`n**History**`n-----------`n`n~~~sh`n$command`n~~~"
     $stable = '![stable](https://img.shields.io/badge/release-stable-green)'
     $compatibility = 'The package is available on NuGet. The package is not available on unsupported platforms. ' +
+        'The package is not currently available for Native AOT. ' +
         'If tie behavior changes in a future release, the changelog will describe the compatibility impact.'
-    Assert-Accepted $log ("$stable`n`n$compatibility`n`n$readme".Replace("`n", $ending))
+    $stableQuery = '[![Current status](https://img.shields.io/static/v1?message=Stable&label=Release&color=green)](https://example.com)'
+    $buildBadge = '![Build](https://img.shields.io/static/v1?label=Build&message=Pending&color=yellow)'
+    Assert-Accepted $log ("$stable $stableQuery $buildBadge`n`n$compatibility`n`n$readme".Replace("`n", $ending))
     $conditionalExample = "~~~csharp`n#if NET8_0`nusing KeelMatrix.MarginRound;`n#endif`n~~~"
     Assert-Accepted $log ($readme.Replace($firstExample, $conditionalExample).Replace("`n", $ending))
+    $importedSource = "  using System; // Required for Console`n`tusing KeelMatrix.MarginRound;`nConsole.WriteLine(1);"
+    $importedReadme = $readme.Replace($firstExample, "~~~csharp`n$importedSource`n~~~")
+    $alternateReadme = $importedReadme.Replace('~~~', $fence + [char]96).Replace("`n", $ending)
+    $sources = @(Get-MatchingReadmeExamples $alternateReadme $importedReadme 'KeelMatrix.MarginRound' '0.1.0')
+    if ($sources[0] -cne $importedSource) { throw 'README extraction changed the C# import indentation or comment.' }
 
     foreach ($replacement in @(
         $firstExample.Replace($fence, '~~~'),
@@ -276,7 +284,15 @@ foreach ($ending in @("`n", "`r`n")) {
             }
         }
     }
+    $warning = "> [!IMPORTANT]`n> This project is currently under active development and has not yet`n" +
+        "> been released. The NuGet package is not available at this time.`n" +
+        '> Installation instructions are provided in anticipation of the first public release.'
     foreach ($marker in @(
+        $warning,
+        'This project is currently under active development.',
+        'The NuGet package is not available at this time.',
+        "> [!IMPORTANT]`n> Installation instructions are provided **in anticipation**`n> of the first public release.",
+        'Installation instructions are provided in anticipation of the first public release.',
         "> [!IMPORTANT]`n> This project is currently under active development and has not yet been released.",
         "> [!IMPORTANT]`n> This project is currently under`n> **active development** and has not yet`n> been released.",
         '![Status: Unreleased](https://img.shields.io/badge/Status-Unreleased-yellow)',
@@ -287,10 +303,20 @@ foreach ($ending in @("`n", "`r`n")) {
         '> The package is **not yet available**.',
         "> [!IMPORTANT]`n> This package is **awaiting** publication.",
         "The package will be`n**published** after approval.",
+        'The package will be available on NuGet next week.',
         'This package is awaiting final approval before publication.',
+        'The package is pending publication.',
         'The initial publication is currently pending final approval.',
         'Publication **awaits** approval.',
+        'Publication is scheduled for next week.',
+        "The first release is **scheduled**`nfor next week.",
+        'The NuGet package has yet to be published.',
+        "> [!IMPORTANT]`n> The NuGet package has **yet to be**`n> published.",
+        "MarginRound hasn't yet been released.",
         "The NuGet package isn’t available yet.",
+        "The NuGet package isn’t **currently** available on NuGet.",
+        'MarginRound is currently not available on NuGet.',
+        "The package isn't available on NuGet yet.",
         'The package is not yet available on NuGet.',
         "The package isn't available to install yet.",
         "The package isn't yet available on NuGet.",
@@ -300,13 +326,21 @@ foreach ($ending in @("`n", "`r`n")) {
         '![Publication awaits approval](https://example.com/status-yellow.svg)',
         '![Current status](https://img.shields.io/badge/Publication-%61waiting%20approval-yellow)',
         '![Current status](https://img.shields.io/static/v1?label=Release&message=publication%20awaits%20approval)',
+        '![Current status](https://img.shields.io/badge/Release-Pending-yellow)',
+        '![Current status](https://img.shields.io/badge/Publication%20is%20scheduled%20for%20next%20week-yellow)',
+        '![Current status](https://img.shields.io/badge/Build-Pending-yellow?label=Release)',
+        '[![Current status](https://img.shields.io/badge/Release%20status-%50ending-yellow)](https://example.com)',
+        '![Current status](https://img.shields.io/static/v1?label=Release&message=Pending&color=yellow)',
+        '[![Current status](https://img.shields.io/static/v1?color=yellow&message=%50ending&%6cabel=Release+status)](https://example.com)',
+        '![Current status](https://img.shields.io/static/v1?label=Publication&message=Awaiting+approval)',
+        '![Current status](https://img.shields.io/static/v1?message=Coming%20Soon)',
         '![Release: Pending](https://example.com/status-yellow.svg)',
         '## Unreleased',
         '## Installation (Coming Soon)', "**Installation (Coming Soon)**`n-------------------"
     )) {
         $bad = $marker.Replace("`n", $ending) + $ending + $ending + $install
-        Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $bad $install } 'repository README' $marker
-        Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $bad } 'packed README' $marker
+        Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $bad $install } 'Finalize the repository README' $marker
+        Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $bad } 'Finalize the packed README' $marker
     }
 }
 

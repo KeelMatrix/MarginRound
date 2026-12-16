@@ -134,25 +134,59 @@ function Get-ReleaseNotes([string] $Version, [string] $Changelog) {
 }
 
 function Test-UnfinishedReadmeStatus([string] $Text, [string] $PackageId) {
-    $text = $Text -replace '\s+', ' ' -replace '\u2019', "'"
+    $text = ($Text -replace '\s+', ' ' -replace '\u2019', "'").Trim()
     $marker = '\b(?:unreleased|unpublished|pre[ -]?release|coming[ -]soon|under active development|work in progress|' +
-        'not (?:yet )?(?:been )?(?:published|released)|not yet available)\b'
+        'not (?:yet )?(?:been )?(?:published|released)|not yet available|' +
+        'in anticipation of the first public release)\b'
     $release = '\b(?:release|publication)\b'
     $approval = '\b(?:approval|publication|release)\b'
     $waiting = '\b(?:pending|await(?:s|ed|ing)?|waiting (?:for|on))\b'
     $subject = '\b(?:package|project|' + [regex]::Escape($PackageId) + '|' + [regex]::Escape($PackageId.Split('.')[-1]) + ')\b'
     $qualifiers = '(?:(?:is|still|currently|final|initial|first|public|nuget)\s+)*'
-    $futurePublication = '(?:will|is (?:set|scheduled|expected|planned) to)\s+(?:only\s+)?' +
-        '(?:be\s+(?:published|released|shipped|made available)|ship|become available on nuget)'
-    $unavailable = "(?:(?:isn't|is (?:still )?not) (?:yet )?available|is (?:still )?unavailable)\b" +
+    $time = '(?:(?:still|currently|presently|yet)\s+)*'
+    $publicationAction = '(?:published|released|shipped|made available)'
+    $plans = '(?:set|scheduled|expected|planned)'
+    $futurePublication = "(?:will|is ${time}$plans to)\s+(?:only\s+)?" +
+        "(?:be\s+$publicationAction|ship|(?:be|become) available on nuget)"
+    $unavailable = "(?:(?:isn't\s+|is\s+${time}not\s+)${time}available|is\s+${time}unavailable)\b" +
         '(?:\s+(?:on nuget|to install yet)\b|(?!\s+(?:on|for|to|with|in|from)\b))'
 
     return $text -match $marker -or
+        $text -match '^(?:status|nuget(?: package)?|(?:release|publication)(?: status)?)\s*:\s*pending\b' -or
         $text -match "$release[\s:=/-]+$qualifiers$waiting" -or
         $text -match "$waiting\s+$qualifiers$approval" -or
         $text -match "(?:$subject|$release)\s+$futurePublication\b" -or
-        $text -match "$subject\s+(?:$unavailable)" -or
+        $text -match "$release\s+is\s+${time}$plans\s+(?:for|on)\b" -or
+        $text -match "(?:$subject|$release)\s+(?:has\s+${time}yet to be|hasn't\s+${time}been)\s+$publicationAction\b" -or
+        $text -match "$subject\s+$unavailable" -or
         $text -match "$release\s+(?:will\s+(?:follow|require|wait for)|requires)\s+$qualifiers\bapproval\b"
+}
+
+function Get-ReadmeImageStatus([string] $Destination) {
+    $url = $null
+    if ([uri]::TryCreate($Destination, [UriKind]::Absolute, [ref] $url) -and $url.Host -eq 'img.shields.io') {
+        $query = [System.Web.HttpUtility]::ParseQueryString($url.Query)
+        $label = $query['label']
+        $message = $null
+        if ($url.AbsolutePath -ceq '/static/v1') {
+            $message = $query['message']
+        } elseif ($url.AbsolutePath.StartsWith('/badge/', [StringComparison]::Ordinal)) {
+            # Decode the path first, then treat doubled dashes as literal dashes within fields.
+            $content = [uri]::UnescapeDataString($url.AbsolutePath.Substring('/badge/'.Length))
+            $fields = [regex]::Match($content, '\A(?<field>(?:--|[^-])*)(?:-(?<field>(?:--|[^-])*)){1,2}\z').Groups['field'].Captures
+            if ($fields.Count -ge 2) {
+                $escapes = @{ '__' = '_'; '_' = ' '; '--' = '-' }
+                $display = @($fields.Value -replace '__|_|--', { $escapes[$_.Value] })
+                $message = $display[$display.Count - 2]
+                if ($null -eq $label -and $display.Count -eq 3) { $label = $display[0] }
+            }
+        }
+        if ($label -or $message) {
+            if ($label) { return "${label}: $message" }
+            return $message
+        }
+    }
+    return [uri]::UnescapeDataString($Destination) -replace '[-_+]+', ' '
 }
 
 function Get-ReadmeExamples(
@@ -192,8 +226,8 @@ function Get-ReadmeExamples(
                 if ($Finalized) {
                     foreach ($node in Get-MarkdownInlines $leaf.Inline) {
                         if ($node -is [Markdig.Syntax.Inlines.LinkInline] -and $node.IsImage) {
-                            $destination = [uri]::UnescapeDataString([string] $node.Url) -replace '[-_+]+', ' '
-                            if ((Test-UnfinishedReadmeStatus $destination $PackageId) -or
+                            $status = Get-ReadmeImageStatus $node.Url
+                            if ((Test-UnfinishedReadmeStatus $status $PackageId) -or
                                 (Test-UnfinishedReadmeStatus (Get-VisibleText $node $document) $PackageId)) {
                                 throw "Finalize the $Surface README before tagging."
                             }
