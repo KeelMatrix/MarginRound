@@ -8,16 +8,19 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ReleaseContract.ps1')
 
 $project = Join-Path $PSScriptRoot '../src/KeelMatrix.MarginRound/KeelMatrix.MarginRound.csproj'
-$version = dotnet msbuild $project -nologo -getProperty:PackageVersion
-if ($LASTEXITCODE) { throw 'Could not evaluate the release package version.' }
+$evaluation = dotnet msbuild $project -nologo -getProperty:PackageId,PackageVersion
+if ($LASTEXITCODE) { throw 'Could not evaluate the release package identity.' }
+$properties = ($evaluation | ConvertFrom-Json).Properties
+$packageId = $properties.PackageId
+$version = $properties.PackageVersion
 $root = Split-Path $PSScriptRoot
-$archive = [IO.Compression.ZipFile]::OpenRead((Join-Path $PackageDirectory "KeelMatrix.MarginRound.$version.nupkg"))
+$archive = [IO.Compression.ZipFile]::OpenRead((Join-Path $PackageDirectory "$packageId.$version.nupkg"))
 try {
-    $reader = [IO.StreamReader]::new($archive.GetEntry('KeelMatrix.MarginRound.nuspec').Open())
+    $reader = [IO.StreamReader]::new($archive.GetEntry("$packageId.nuspec").Open())
     try { [xml] $nuspec = $reader.ReadToEnd() } finally { $reader.Dispose() }
 
     $metadata = $nuspec.package.metadata
-    if ($metadata.id -cne 'KeelMatrix.MarginRound' -or $metadata.version -cne $version -or
+    if ($metadata.id -cne $packageId -or $metadata.version -cne $version -or
         $metadata.readme -cne 'README.md' -or $null -eq $archive.GetEntry($metadata.readme)) {
         throw 'The package must have the matching nuspec ID, version and README.'
     }
@@ -26,7 +29,7 @@ try {
 
     $changelog = Get-Content -LiteralPath "$root/CHANGELOG.md" -Raw
     $rootReadme = Get-Content -LiteralPath "$root/README.md" -Raw
-    $notes = Assert-ReleaseContract $Tag $version $changelog $rootReadme $packedReadme
+    $notes = Assert-ReleaseContract $Tag $packageId $version $changelog $rootReadme $packedReadme
     if ($metadata.icon -cne 'icon.png' -or $null -eq $archive.GetEntry('icon.png')) {
         throw 'A release requires the real package and a matching nuspec icon.'
     }

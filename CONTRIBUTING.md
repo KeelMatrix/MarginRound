@@ -8,10 +8,20 @@ Use synthetic amounts and targets for reproducible tests. Report ordinary bugs t
 
 Branch CI uses an icon-free probe only while the committed root icon is absent. The tagged release always requires the committed icon and validates its bytes in the actual package.
 
-After finalizing the release documents, run the same check used by the tag workflow against the real package from `build/Validate.ps1`:
+After finalizing the release documents, run this PowerShell block from the checkout root. It builds the real package in a fresh directory and checks the package and release documents using the same scripts as the tag workflow.
 
 ```powershell
-pwsh -File build/Test-Release.ps1 -Tag v0.1.0 -PackageDirectory <validation-directory>/packages
+& {
+    $ErrorActionPreference = 'Stop'
+    $project = 'src/KeelMatrix.MarginRound/KeelMatrix.MarginRound.csproj'
+    $version = dotnet msbuild $project -nologo -getProperty:PackageVersion
+    if ($LASTEXITCODE) { throw 'Could not evaluate the package version.' }
+    $scratch = Join-Path ([IO.Path]::GetTempPath()) ("MarginRound release " + [guid]::NewGuid())
+    ./build/Validate.ps1 -Scratch $scratch
+    ./build/Test-Release.ps1 -Tag "v$version" -PackageDirectory (Join-Path $scratch 'packages')
+}
 ```
 
-Use a dated `## [0.1.0] - YYYY-MM-DD` changelog entry with one `Added` section for the first release. Both the repository README and the README inside the package must have the versioned install command under `Install`. Review the release notes for accuracy before tagging.
+Use a dated `## [VERSION] - YYYY-MM-DD` changelog entry with one `### Added` section for the first release. Write each note as an unordered list item with one paragraph. Remove references to the target release from `Unreleased` and review the notes for accuracy before tagging.
+
+Give both READMEs one level-two `Install` heading, either ATX or Setext. Put a standalone `dotnet add package ID --version VERSION` or `dotnet package add ID --version VERSION` command in a top-level shell code fence in that section. If you also show the Visual Studio Package Manager Console command `Install-Package [-Id] ID -Version VERSION`, give it its own top-level PowerShell fence. Use the evaluated shipping project ID and version in every installation example. Finalized release documents use Markdown for headings and prose.
