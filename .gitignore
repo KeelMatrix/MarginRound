@@ -2,6 +2,8 @@
 **/obj/
 artifacts/
 TestResults/
+*.nupkg
+*.snupkg
 .vs/
 .idea/
 *.user
@@ -10,3 +12,6 @@ TestResults/
 .DS_Store
 Thumbs.db
 *.log
+.env
+.env.*
+!.env.example

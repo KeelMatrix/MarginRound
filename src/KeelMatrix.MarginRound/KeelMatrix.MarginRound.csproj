@@ -4,5 +4,33 @@
     <IsPackable>true</IsPackable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>
+    <PackageId>KeelMatrix.MarginRound</PackageId>
+    <Version>0.1.0</Version>
+    <AssemblyVersion>0.1.0.0</AssemblyVersion>
+    <FileVersion>0.1.0.0</FileVersion>
+    <Authors>KeelMatrix</Authors>
+    <Copyright>Copyright (c) 2026 KeelMatrix</Copyright>
+    <Description>Round decimal tables while preserving caller-specified row and column totals.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/KeelMatrix/MarginRound</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/KeelMatrix/MarginRound</PackageProjectUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon Condition="'$(LocalPackageProbe)' != 'true'">icon.png</PackageIcon>
+    <PackageTags>rounding;matrix;decimal;allocation;row-totals;column-totals;dotnet;keelmatrix-public-product;keelmatrix-primary</PackageTags>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt;PublicAPI.Unshipped.txt" />
+    <None Update="README.md" Pack="true" PackagePath="/" />
+    <None Include="../../LICENSE" Pack="true" PackagePath="/" />
+    <None Include="../../icon.png" Pack="true" PackagePath="/" Condition="'$(LocalPackageProbe)' != 'true'" />
+  </ItemGroup>
+  <Target Name="CheckLocalPackageProbe" BeforeTargets="Pack" Condition="'$(LocalPackageProbe)' == 'true' and '$(ContinuousIntegrationBuild)' == 'true'">
+    <Error Text="A local package probe cannot run as a CI build." />
+  </Target>
 </Project>
