@@ -30,6 +30,7 @@ jobs:
       - name: Validate exact tag artifacts
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $scratch = Join-Path $env:RUNNER_TEMP 'marginround-release'
           ./build/Validate.ps1 -Scratch $scratch
           ./build/Test-Release.ps1 -Tag $env:GITHUB_REF_NAME -PackageDirectory "$scratch/packages" -NotesFile "$scratch/notes.md"
