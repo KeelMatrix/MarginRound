@@ -161,8 +161,12 @@ foreach ($ending in @("`n", "`r`n")) {
     $wrongId = $command.Replace('KeelMatrix.MarginRound', 'KeelMatrix.Other')
     $setextHistory = "## Install`n`n**History**`n-----------`n`n~~~sh`n$command`n~~~"
     $stable = '![stable](https://img.shields.io/badge/release-stable-green)'
-    $compatibility = 'The package is available on NuGet. The package is not available on unsupported platforms. ' +
+    $compatibility = 'The package is available on NuGet.org and the build is awaiting approval. ' +
+        'The package is not yet available on unsupported platforms. ' +
         'The package is not currently available for Native AOT. ' +
+        'The package is currently not available from NuGet for Native AOT. ' +
+        "The package still isn't available to install on unsupported platforms. " +
+        'Publication of the package succeeded. The next build is pending. ' +
         'If tie behavior changes in a future release, the changelog will describe the compatibility impact.'
     $stableQuery = '[![Current status](https://img.shields.io/static/v1?message=Stable&label=Release&color=green)](https://example.com)'
     $buildBadge = '![Build](https://img.shields.io/static/v1?label=Build&message=Pending&color=yellow)'
@@ -287,6 +291,9 @@ foreach ($ending in @("`n", "`r`n")) {
     $warning = "> [!IMPORTANT]`n> This project is currently under active development and has not yet`n" +
         "> been released. The NuGet package is not available at this time.`n" +
         '> Installation instructions are provided in anticipation of the first public release.'
+    $development = "$warning`n`n![Status: Unreleased](https://img.shields.io/badge/Status-Unreleased-yellow)`n`n" +
+        $readme.Replace('## Install', '## Installation (Coming Soon)')
+    Get-MatchingReadmeExamples $development.Replace("`n", $ending) $install 'KeelMatrix.MarginRound' '0.1.0' | Out-Null
     foreach ($marker in @(
         $warning,
         'This project is currently under active development.',
@@ -310,16 +317,25 @@ foreach ($ending in @("`n", "`r`n")) {
         'Publication **awaits** approval.',
         'Publication is scheduled for next week.',
         "The first release is **scheduled**`nfor next week.",
+        "Publication of the package is **scheduled for**`nnext week.",
+        'Initial publication of the NuGet package is currently planned.',
         'The NuGet package has yet to be published.',
         "> [!IMPORTANT]`n> The NuGet package has **yet to be**`n> published.",
         "MarginRound hasn't yet been released.",
         "The NuGet package isn’t available yet.",
         "The NuGet package isn’t **currently** available on NuGet.",
+        "> [!IMPORTANT]`n> The NuGet package isn’t **currently**`n> available from NuGet.",
+        "The NuGet package isn’t **currently** available from NuGet.org.",
+        "The package still isn't available on NuGet.",
         'MarginRound is currently not available on NuGet.',
+        'The NuGet package is **currently not** available for installation.',
+        'The NuGet package is not currently available for installation.',
         "The package isn't available on NuGet yet.",
         'The package is not yet available on NuGet.',
         "The package isn't available to install yet.",
         "The package isn't yet available on NuGet.",
+        'KeelMatrix.MarginRound is unavailable.',
+        'The package is not available from NuGet.org yet, but Native AOT support is planned.',
         'The package is unavailable at this time.',
         'KeelMatrix.MarginRound will be released after approval.',
         'Publication will follow approval.',
@@ -335,6 +351,7 @@ foreach ($ending in @("`n", "`r`n")) {
         '![Current status](https://img.shields.io/static/v1?label=Publication&message=Awaiting+approval)',
         '![Current status](https://img.shields.io/static/v1?message=Coming%20Soon)',
         '![Release: Pending](https://example.com/status-yellow.svg)',
+        '![Status: Not yet available](https://example.com/status-yellow.svg)',
         '## Unreleased',
         '## Installation (Coming Soon)', "**Installation (Coming Soon)**`n-------------------"
     )) {

@@ -136,30 +136,49 @@ function Get-ReleaseNotes([string] $Version, [string] $Changelog) {
 function Test-UnfinishedReadmeStatus([string] $Text, [string] $PackageId) {
     $text = ($Text -replace '\s+', ' ' -replace '\u2019', "'").Trim()
     $marker = '\b(?:unreleased|unpublished|pre[ -]?release|coming[ -]soon|under active development|work in progress|' +
-        'not (?:yet )?(?:been )?(?:published|released)|not yet available|' +
+        'not (?:yet )?(?:been )?(?:published|released)|' +
         'in anticipation of the first public release)\b'
-    $release = '\b(?:release|publication)\b'
-    $approval = '\b(?:approval|publication|release)\b'
-    $waiting = '\b(?:pending|await(?:s|ed|ing)?|waiting (?:for|on))\b'
-    $subject = '\b(?:package|project|' + [regex]::Escape($PackageId) + '|' + [regex]::Escape($PackageId.Split('.')[-1]) + ')\b'
-    $qualifiers = '(?:(?:is|still|currently|final|initial|first|public|nuget)\s+)*'
-    $time = '(?:(?:still|currently|presently|yet)\s+)*'
-    $publicationAction = '(?:published|released|shipped|made available)'
-    $plans = '(?:set|scheduled|expected|planned)'
-    $futurePublication = "(?:will|is ${time}$plans to)\s+(?:only\s+)?" +
-        "(?:be\s+$publicationAction|ship|(?:be|become) available on nuget)"
-    $unavailable = "(?:(?:isn't\s+|is\s+${time}not\s+)${time}available|is\s+${time}unavailable)\b" +
-        '(?:\s+(?:on nuget|to install yet)\b|(?!\s+(?:on|for|to|with|in|from)\b))'
+    if ($text -match $marker) { return $true }
 
-    return $text -match $marker -or
-        $text -match '^(?:status|nuget(?: package)?|(?:release|publication)(?: status)?)\s*:\s*pending\b' -or
-        $text -match "$release[\s:=/-]+$qualifiers$waiting" -or
-        $text -match "$waiting\s+$qualifiers$approval" -or
-        $text -match "(?:$subject|$release)\s+$futurePublication\b" -or
-        $text -match "$release\s+is\s+${time}$plans\s+(?:for|on)\b" -or
-        $text -match "(?:$subject|$release)\s+(?:has\s+${time}yet to be|hasn't\s+${time}been)\s+$publicationAction\b" -or
-        $text -match "$subject\s+$unavailable" -or
-        $text -match "$release\s+(?:will\s+(?:follow|require|wait for)|requires)\s+$qualifiers\bapproval\b"
+    $package = '\b(?:package|project|' + [regex]::Escape($PackageId) + '|' +
+        [regex]::Escape($PackageId.Split('.')[-1]) + ')\b'
+    $publication = "\b(?:release|publication)\b(?:\s+of\s+(?:(?:the|this|our|nuget)\s+)*$package)?"
+    $subject = "(?:$publication|$package)"
+    $timeWord = '(?:still|currently|presently|yet|now)'
+    $time = "(?:$timeWord\s+)*"
+    $waiting = '(?:pending|await(?:s|ed|ing)?|waiting (?:for|on))'
+    $approval = '(?:(?:final|initial|first|public|nuget)\s+)*(?:approval|publication|release)\b'
+    $plans = '(?:set|scheduled|expected|planned)'
+    $future = "(?:will|is\s+${time}$plans\s+to)\s+(?:only\s+)?"
+    $unpublished = "(?:has\s+${time}(?:yet to be|not\s+${time}been)|hasn't\s+${time}been)\s+"
+    $publicationAction = '(?:published|released|shipped)'
+    $statusLabel = "(?:status|nuget(?: package)?|$publication(?: status)?)\s*:\s*"
+    $unavailable = "(?:(?:isn't\s+|is\s+${time}not\s+)${time}available|is\s+${time}unavailable)"
+    $availability = "(?:$unavailable|${future}(?:(?:be|become) available|be made available)|${unpublished}made available)"
+    $distribution = '(?:(?:on|from) nuget(?:\.org)?|for installation|to install)'
+    $timing = "(?:$timeWord|at this time|at present|right now|soon|later|tomorrow|next (?:week|month|year))"
+    $packageWideScope = "(?:\s+(?:$timing|$distribution))*(?:\s+(?:until|after|before|by)\s+.+)?"
+
+    # Keep periods in package IDs and feed names inside the clause.
+    foreach ($part in $text -split '[.!?](?=\s|$)|;|,?\s+(?:and|but|because|while|although)\s+') {
+        $clause = $part.Trim()
+        if ($clause -match "^(?:$statusLabel)?$waiting\s+$approval" -or
+            $clause -match "^${statusLabel}pending\b" -or
+            $clause -match "$publication(?:\s+status)?[\s:=/-]+${time}(?:is\s+$time)?$waiting\b" -or
+            $clause -match "$package\s+${time}(?:is\s+$time)?$waiting\s+$approval" -or
+            $clause -match "$subject\s+${time}${future}(?:be\s+$publicationAction|ship)\b" -or
+            $clause -match "$subject\s+${time}$unpublished$publicationAction\b" -or
+            $clause -match "$publication\s+${time}is\s+${time}$plans(?:\s+(?:for|on)\b|$)" -or
+            $clause -match "$publication\s+${time}(?:will\s+(?:follow|require|wait for)|requires)\s+$approval") {
+            return $true
+        }
+        # Package-wide availability has no scope or refers to the feed, installation, or time.
+        if ($clause -match "(?:$subject\s+${time}$availability|^(?:$statusLabel)?not yet available)\b(?<scope>.*)$" -and
+            $Matches.scope -match "^$packageWideScope$") {
+            return $true
+        }
+    }
+    return $false
 }
 
 function Get-ReadmeImageStatus([string] $Destination) {
