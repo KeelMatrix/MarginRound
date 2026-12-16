@@ -133,16 +133,38 @@ function Get-ReleaseNotes([string] $Version, [string] $Changelog) {
     return ($Changelog.Substring($start, $end - $start + 1) -replace '\r\n', "`n").Trim()
 }
 
-function Assert-ReadmeInstall([string] $Readme, [string] $Surface, [string] $PackageId, [string] $Version) {
+function Test-UnfinishedReadmeStatus([string] $Text, [string] $PackageId) {
+    $text = $Text -replace '\s+', ' ' -replace '\u2019', "'"
+    $marker = '\b(?:unreleased|unpublished|pre[ -]?release|coming[ -]soon|under active development|work in progress|' +
+        'not (?:yet )?(?:been )?(?:published|released)|not yet available)\b'
+    $release = '\b(?:release|publication)\b'
+    $approval = '\b(?:approval|publication|release)\b'
+    $waiting = '\b(?:pending|await(?:s|ed|ing)?|waiting (?:for|on))\b'
+    $subject = '\b(?:package|project|' + [regex]::Escape($PackageId) + '|' + [regex]::Escape($PackageId.Split('.')[-1]) + ')\b'
+    $qualifiers = '(?:(?:is|still|currently|final|initial|first|public|nuget)\s+)*'
+    $futurePublication = '(?:will|is (?:set|scheduled|expected|planned) to)\s+(?:only\s+)?' +
+        '(?:be\s+(?:published|released|shipped|made available)|ship|become available on nuget)'
+    $unavailable = "(?:(?:isn't|is (?:still )?not) (?:yet )?available|is (?:still )?unavailable)\b" +
+        '(?:\s+(?:on nuget|to install yet)\b|(?!\s+(?:on|for|to|with|in|from)\b))'
+
+    return $text -match $marker -or
+        $text -match "$release[\s:=/-]+$qualifiers$waiting" -or
+        $text -match "$waiting\s+$qualifiers$approval" -or
+        $text -match "(?:$subject|$release)\s+$futurePublication\b" -or
+        $text -match "$subject\s+(?:$unavailable)" -or
+        $text -match "$release\s+(?:will\s+(?:follow|require|wait for)|requires)\s+$qualifiers\bapproval\b"
+}
+
+function Get-ReadmeExamples(
+    [string] $Readme, [string] $Surface, [string] $PackageId, [string] $Version,
+    [switch] $Finalized
+) {
     $document = "The $Surface README"
     $markdown = (ConvertFrom-Markdown -InputObject $Readme).Tokens
-    $marker = '\b(?:unreleased|pre[ -]?release|coming[ -]soon|under active development|work in progress|' +
-        'not (?:yet )?(?:been )?(?:published|released|available)|' +
-        'pending (?:approval|release|publication)|(?:release|publication) pending)\b'
     $cli = 'dotnet[ \t]+(?:add[ \t]+package|package[ \t]+add)'
-    # Reject common installers and declarations in prose or mislabeled C# blocks as well.
+    # Apply the same recognition to visible Markdown and to C# source.
     $installer = '(?<![\w.-])(?:dotnet(?:\.exe)?\s+(?:add\b.*?\bpackage|package\s+add|tool\s+install)\b|' +
-        '(?:nuget(?:\.exe)?\s+install|Install-Package)\b)|<\s*Package(?:Reference|Version)\b|#\s*:\s*package\b'
+        '(?:nuget(?:\.exe)?\s+install|Install-Package)\b)|<\s*Package(?:Reference|Version)\b|#\s*:\s*package\b|#\s*r\s*nuget\s*:'
     $identity = [regex]::Escape($PackageId)
     $releaseVersion = [regex]::Escape($Version)
     $cliCommand = "^$cli[ \t]+$identity[ \t]+--version[ \t]+$releaseVersion$"
@@ -150,23 +172,31 @@ function Assert-ReadmeInstall([string] $Readme, [string] $Surface, [string] $Pac
     $installCount = 0
     $hasCli = $false
     $inInstall = $false
+    $examples = [Collections.Generic.List[string]]::new()
 
     foreach ($block in $markdown) {
         if ($block -is [Markdig.Syntax.HeadingBlock] -and $block.Level -le 2) {
-            $inInstall = $block.Level -eq 2 -and (Get-VisibleText $block.Inline $document) -ceq 'Install'
+            $heading = Get-VisibleText $block.Inline $document
+            $inInstall = $block.Level -eq 2 -and ($heading -ceq 'Install' -or
+                (-not $Finalized -and $heading -ceq 'Installation (Coming Soon)'))
             if ($inInstall) { $installCount++ }
         }
 
         foreach ($leaf in Get-MarkdownLeaves $block $document) {
             $text = if ($leaf -is [Markdig.Syntax.CodeBlock]) { $leaf.Lines.ToString() } else { Get-VisibleText $leaf.Inline $document }
-            if (($text -replace '\s+', ' ') -match $marker) { throw "Finalize the $Surface README before tagging." }
-            $recognitionText = $text -replace '[\\`^][ \t]*\r?\n', ' ' -replace '["''`]', '' -replace '\s+', ' '
+            if ($Finalized -and (Test-UnfinishedReadmeStatus $text $PackageId)) {
+                throw "Finalize the $Surface README before tagging."
+            }
+            $recognitionText = $text -replace '[\\`^][ \t]*\r?\n', ' ' -replace '["''`\u2018\u2019\u201C\u201D]', '' -replace '\s+', ' '
             if ($leaf -isnot [Markdig.Syntax.CodeBlock]) {
-                foreach ($node in Get-MarkdownInlines $leaf.Inline) {
-                    if ($node -is [Markdig.Syntax.Inlines.LinkInline] -and $node.IsImage) {
-                        $destination = [uri]::UnescapeDataString([string] $node.Url) -replace '[-_+]+', ' '
-                        if ($destination -match $marker -or (Get-VisibleText $node $document) -match $marker) {
-                            throw "Finalize the $Surface README before tagging."
+                if ($Finalized) {
+                    foreach ($node in Get-MarkdownInlines $leaf.Inline) {
+                        if ($node -is [Markdig.Syntax.Inlines.LinkInline] -and $node.IsImage) {
+                            $destination = [uri]::UnescapeDataString([string] $node.Url) -replace '[-_+]+', ' '
+                            if ((Test-UnfinishedReadmeStatus $destination $PackageId) -or
+                                (Test-UnfinishedReadmeStatus (Get-VisibleText $node $document) $PackageId)) {
+                                throw "Finalize the $Surface README before tagging."
+                            }
                         }
                     }
                 }
@@ -179,9 +209,11 @@ function Assert-ReadmeInstall([string] $Readme, [string] $Surface, [string] $Pac
                 throw "$document must put examples in closed top-level fences with no fence arguments."
             }
             if ($leaf.Info -ceq 'csharp' -and -not $inInstall) {
-                if ($text -match '(?m)^[ \t]*#[ \t]*(?::|r\b|load\b)' -or $recognitionText -match $installer) {
+                if ($recognitionText -match $installer -or $text -match '(?m)^[ \t]*#[ \t]*(?::|r\b|load\b)') {
                     throw "$document C# usage examples must omit package declarations and script directives."
                 }
+                if ([string]::IsNullOrWhiteSpace($text)) { throw "$document contains an empty C# example." }
+                $examples.Add(($text -replace '\r\n', "`n"))
                 continue
             }
             $command = $text.Trim()
@@ -203,6 +235,22 @@ function Assert-ReadmeInstall([string] $Readme, [string] $Surface, [string] $Pac
     if ($installCount -ne 1 -or -not $hasCli) {
         throw "$document must have one Install section with a versioned dotnet command for $PackageId $Version."
     }
+    if ($examples.Count -ne 3) { throw "$document must contain exactly three C# examples outside Install." }
+    return $examples
+}
+
+function Get-MatchingReadmeExamples(
+    [string] $RootReadme, [string] $PackedReadme, [string] $PackageId, [string] $Version,
+    [switch] $Finalized
+) {
+    $rootExamples = @(Get-ReadmeExamples $RootReadme 'repository' $PackageId $Version -Finalized:$Finalized)
+    $packedExamples = @(Get-ReadmeExamples $PackedReadme 'packed' $PackageId $Version -Finalized:$Finalized)
+    for ($index = 0; $index -lt $packedExamples.Count; $index++) {
+        if ($packedExamples[$index] -cne $rootExamples[$index]) {
+            throw "C# example $($index + 1) differs between the repository README and packed README."
+        }
+    }
+    return $packedExamples
 }
 
 function Assert-ReleaseContract(
@@ -214,7 +262,6 @@ function Assert-ReleaseContract(
     }
 
     $notes = Get-ReleaseNotes $Version $Changelog
-    Assert-ReadmeInstall $RootReadme 'repository' $PackageId $Version
-    Assert-ReadmeInstall $PackedReadme 'packed' $PackageId $Version
+    Get-MatchingReadmeExamples $RootReadme $PackedReadme $PackageId $Version -Finalized | Out-Null
     return $notes
 }

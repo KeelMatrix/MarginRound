@@ -58,5 +58,6 @@ if ($probe) {
 }
 Invoke-Dotnet $pack
 & "$PSScriptRoot/Test-Package.ps1" -PackageDirectory $packageDirectory -Properties $properties -Revision $revision -LocalPackageProbe:$probe
-& "$PSScriptRoot/Test-Consumer.ps1" -PackageDirectory $packageDirectory -Version $properties.PackageVersion -Revision $revision -Scratch (Join-Path $Scratch 'consumer') -Sdk $sdk -Frameworks $Frameworks
+& "$PSScriptRoot/Test-Consumer.ps1" -PackageDirectory $packageDirectory -PackageId $properties.PackageId -Version $properties.PackageVersion `
+    -Revision $revision -Scratch (Join-Path $Scratch 'consumer') -Sdk $sdk -Frameworks $Frameworks
 Write-Host "Validated artifacts in $packageDirectory."

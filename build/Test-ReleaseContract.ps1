@@ -3,7 +3,9 @@ $ErrorActionPreference = 'Stop'
 
 $fence = [string][char]96 * 3
 $command = 'dotnet add package KeelMatrix.MarginRound --version 0.1.0'
-$readme = "## Install`n${fence}sh`n$command`n$fence"
+$firstExample = "${fence}csharp`nConsole.WriteLine(1);`n$fence"
+$readme = "## Install`n${fence}sh`n$command`n$fence`n`n## Usage`n`n$firstExample`n`n" +
+    "$($firstExample.Replace('(1)', '(2)'))`n`n$($firstExample.Replace('(1)', '(3)'))"
 $heading = '## [0.1.0] - 2024-02-29'
 $capability = 'Rounds tables with fixed row and column totals.'
 $notes = "### Added`n`n- $capability"
@@ -32,7 +34,8 @@ foreach ($ending in @("`n", "`r`n")) {
     Assert-Accepted $log $install
     $unrelated = "## Unreleased changes`n`n### v0.1.1 (Planned)`n`n- Draft a separate improvement for 0.1.1 and 0.1.10."
     Assert-Accepted $log.Replace('## [Unreleased]', $unrelated.Replace("`n", $ending)).Replace('2024-02-29', $today) $install
-    Assert-Accepted $log ("<!-- ## Install -->`n`n$readme`n`n## Usage`n`n~~~csharp`n// ## Install`nusing System;`n~~~".Replace("`n", $ending))
+    $commentExample = "~~~csharp`n// ## Install`nusing System;`n~~~"
+    Assert-Accepted $log (("<!-- ## Install -->`n`n" + $readme.Replace($firstExample, $commentExample)).Replace("`n", $ending))
     $setext = $readme.Replace("## Install`n", "**Install**`n-------`n")
     $packageManager = "~~~powershell`nInstall-Package -Id KeelMatrix.MarginRound -Version 0.1.0`n~~~"
     Assert-Accepted $log ("$setext`n`n## Visual Studio`n`n$packageManager".Replace("`n", $ending))
@@ -157,7 +160,26 @@ foreach ($ending in @("`n", "`r`n")) {
     $wrongVersion = $command.Replace('0.1.0', '0.1.9')
     $wrongId = $command.Replace('KeelMatrix.MarginRound', 'KeelMatrix.Other')
     $setextHistory = "## Install`n`n**History**`n-----------`n`n~~~sh`n$command`n~~~"
-    Assert-Accepted $log ("![stable](https://img.shields.io/badge/release-stable-green)`n`n$readme`n`n## Usage`n`n~~~csharp`n#if NET8_0`nusing KeelMatrix.MarginRound;`n#endif`n~~~".Replace("`n", $ending))
+    $stable = '![stable](https://img.shields.io/badge/release-stable-green)'
+    $compatibility = 'The package is available on NuGet. The package is not available on unsupported platforms. ' +
+        'If tie behavior changes in a future release, the changelog will describe the compatibility impact.'
+    Assert-Accepted $log ("$stable`n`n$compatibility`n`n$readme".Replace("`n", $ending))
+    $conditionalExample = "~~~csharp`n#if NET8_0`nusing KeelMatrix.MarginRound;`n#endif`n~~~"
+    Assert-Accepted $log ($readme.Replace($firstExample, $conditionalExample).Replace("`n", $ending))
+
+    foreach ($replacement in @(
+        $firstExample.Replace($fence, '~~~'),
+        $firstExample.Replace($fence, $fence + [char]96),
+        ('   ' + $firstExample.Replace("`n", "`n   "))
+    )) {
+        $variant = $readme.Replace($firstExample, $replacement).Replace("`n", $ending)
+        Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $variant | Out-Null
+        Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $variant $install | Out-Null
+        $examples = @(Get-MatchingReadmeExamples $variant $readme 'KeelMatrix.MarginRound' '0.1.0')
+        if ($examples.Count -ne 3 -or ($examples -join '|') -cne 'Console.WriteLine(1);|Console.WriteLine(2);|Console.WriteLine(3);') {
+            throw 'README extraction must preserve the three examples and their order across fence formats and line endings.'
+        }
+    }
     $readmeCases = @(
         @{ Name = 'wrong version'; Text = $readme.Replace($command, $wrongVersion) }
         @{ Name = 'wrong package ID'; Text = $readme.Replace($command, $wrongId) }
@@ -213,6 +235,11 @@ foreach ($ending in @("`n", "`r`n")) {
         @{ Name = 'unsupported second shell command'; Text = "$readme`n`n~~~sh`nother-tool install KeelMatrix.MarginRound 0.1.9`n~~~" }
         @{ Name = 'unclosed usage fence'; Text = "$readme`n`n## Usage`n`n~~~csharp`nusing System;" }
         @{ Name = 'nested usage fence'; Text = "$readme`n`n> ~~~csharp`n> using System;`n> ~~~" }
+        @{ Name = 'missing example'; Text = $readme.Replace($firstExample, '') }
+        @{ Name = 'extra example'; Text = "$readme`n`n$firstExample" }
+        @{ Name = 'empty example'; Text = $readme.Replace('Console.WriteLine(1);', '') }
+        @{ Name = 'example with fence arguments'; Text = $readme.Replace($firstExample, $firstExample.Replace('csharp', 'csharp title')) }
+        @{ Name = 'indented code without a Markdown fence'; Text = $readme.Replace($firstExample, '    Console.WriteLine(1);') }
         @{ Name = 'wrapped command in alternate fence'; Text = "$readme`n`n~~~sh`ndotnet \`nadd package KeelMatrix.Other --version 0.1.9`n~~~" }
         @{ Name = 'installer inside a shell script'; Text = "## Install`n`n~~~sh`nif false; then`n$command`nfi`n~~~" }
         @{ Name = 'new H1 ends Install'; Text = "## Install`n`n# History`n$command" }
@@ -221,6 +248,33 @@ foreach ($ending in @("`n", "`r`n")) {
         $bad = $case.Text.Replace("`n", $ending)
         Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $bad $install } 'repository README' $case.Name
         Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $bad } 'packed README' $case.Name
+    }
+    $differentCode = $install.Replace('Console.WriteLine(1);', 'Console.WriteLine(4);')
+    Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $differentCode $install } 'example 1 differs' 'different repository code'
+    Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $differentCode } 'example 1 differs' 'different packed code'
+    Assert-Rejected { Get-MatchingReadmeExamples $install $differentCode 'KeelMatrix.MarginRound' '0.1.0' } 'example 1 differs' 'different consumer code'
+
+    foreach ($version in @('', '0.1.0', '0.1.9')) {
+        $reference = '#r "nuget: KeelMatrix.MarginRound'
+        $directive = '#:package KeelMatrix.MarginRound'
+        if ($version) {
+            $reference += ", $version"
+            $directive += "@$version"
+        }
+        $reference += '"'
+        foreach ($declaration in @($reference, $directive)) {
+            foreach ($invalid in @(
+                "`n`n$declaration",
+                "`n`nTry $declaration in a notebook.",
+                "`n`nTry ``$declaration`` in a notebook.",
+                "`n`n${fence}csharp`n$declaration`n$fence"
+            )) {
+                $bad = $install + $invalid.Replace("`n", $ending)
+                $diagnostic = if ($invalid.Contains("${fence}csharp")) { 'omit package declarations' } else { 'install commands in supported fences' }
+                Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $bad $install } "repository README*$diagnostic" $declaration
+                Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $bad } "packed README*$diagnostic" $declaration
+            }
+        }
     }
     foreach ($marker in @(
         "> [!IMPORTANT]`n> This project is currently under active development and has not yet been released.",
@@ -231,6 +285,22 @@ foreach ($ending in @("`n", "`r`n")) {
         '[![Current build](https://img.shields.io/badge/release-%75nreleased-yellow)](https://example.com)',
         "![Status]`n`n[Status]: https://img.shields.io/badge/Release-Coming%20Soon-yellow",
         '> The package is **not yet available**.',
+        "> [!IMPORTANT]`n> This package is **awaiting** publication.",
+        "The package will be`n**published** after approval.",
+        'This package is awaiting final approval before publication.',
+        'The initial publication is currently pending final approval.',
+        'Publication **awaits** approval.',
+        "The NuGet package isn’t available yet.",
+        'The package is not yet available on NuGet.',
+        "The package isn't available to install yet.",
+        "The package isn't yet available on NuGet.",
+        'The package is unavailable at this time.',
+        'KeelMatrix.MarginRound will be released after approval.',
+        'Publication will follow approval.',
+        '![Publication awaits approval](https://example.com/status-yellow.svg)',
+        '![Current status](https://img.shields.io/badge/Publication-%61waiting%20approval-yellow)',
+        '![Current status](https://img.shields.io/static/v1?label=Release&message=publication%20awaits%20approval)',
+        '![Release: Pending](https://example.com/status-yellow.svg)',
         '## Unreleased',
         '## Installation (Coming Soon)', "**Installation (Coming Soon)**`n-------------------"
     )) {

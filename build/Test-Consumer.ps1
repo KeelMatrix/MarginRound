@@ -1,5 +1,6 @@
 param(
     [Parameter(Mandatory)] [string] $PackageDirectory,
+    [Parameter(Mandatory)] [string] $PackageId,
     [Parameter(Mandatory)] [string] $Version,
     [Parameter(Mandatory)] [string] $Revision,
     [Parameter(Mandatory)] [string] $Scratch,
@@ -8,8 +9,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$id = 'KeelMatrix.MarginRound'
-$archive = [IO.Compression.ZipFile]::OpenRead((Join-Path $PackageDirectory "$id.$Version.nupkg"))
+. (Join-Path $PSScriptRoot 'ReleaseContract.ps1')
+$archive = [IO.Compression.ZipFile]::OpenRead((Join-Path $PackageDirectory "$PackageId.$Version.nupkg"))
 try {
     $reader = [IO.StreamReader]::new($archive.GetEntry('README.md').Open())
     try { $packedReadme = $reader.ReadToEnd() } finally { $reader.Dispose() }
@@ -17,24 +18,17 @@ try {
 
 # Each standalone C# example has its own scope so it can reuse variable names.
 $nl = [string][char]10
-$fence = [string][char]96 * 3
-$pattern = '(?ms)^' + $fence + 'csharp\r?\n(.*?)^' + $fence + '\s*$'
-$examples = [regex]::Matches($packedReadme, $pattern)
-$rootExamples = [regex]::Matches((Get-Content -Raw -LiteralPath README.md), $pattern)
-if ($examples.Count -ne 3 -or $rootExamples.Count -ne 3) { throw 'Expected the three README C# examples.' }
+$rootReadme = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '../README.md')
+$examples = Get-MatchingReadmeExamples $rootReadme $packedReadme $PackageId $Version
 
 $program = @'
 using System;
 using System.Globalization;
 using KeelMatrix.MarginRound;
 '@ + $nl
-for ($index = 0; $index -lt $examples.Count; $index++) {
-    $example = $examples[$index].Groups[1].Value
-    if (($example -replace '\r\n', $nl) -cne ($rootExamples[$index].Groups[1].Value -replace '\r\n', $nl)) {
-        throw "README example $($index + 1) differs between the repository and package."
-    }
-    $statements = $example -replace '(?m)^using [\w.]+;\r?\n', ''
-    $program += "{$nl$statements}$nl"
+foreach ($example in $examples) {
+    $statements = $example -replace '(?m)^using [\w.]+;\n', ''
+    $program += "{$nl$statements$nl}$nl"
 }
 
 # Exercise the selected asset/runtime and additional tie goldens in the same process.
@@ -97,12 +91,13 @@ foreach ($framework in $Frameworks) {
   </packageSources>
 </configuration>
 "@
-            $reference = '<PackageReference Include="{0}" Version="[{1}]" />' -f $id, $Version
+            $reference = '<PackageReference Include="{0}" Version="[{1}]" />' -f $PackageId, $Version
             if ($asset -ceq 'netstandard2.0') {
-                $reference = @'
-<PackageReference Include="KeelMatrix.MarginRound" Version="[{VERSION}]" GeneratePathProperty="true" ExcludeAssets="compile;runtime" />
-<Reference Include="$(PkgKeelMatrix_MarginRound)/lib/netstandard2.0/KeelMatrix.MarginRound.dll" Private="true" />
-'@ -replace '\{VERSION\}', $Version
+                $packagePathProperty = 'Pkg' + $PackageId.Replace('.', '_')
+                $reference = @"
+<PackageReference Include="$PackageId" Version="[$Version]" GeneratePathProperty="true" ExcludeAssets="compile;runtime" />
+<Reference Include="`$($packagePathProperty)/lib/netstandard2.0/KeelMatrix.MarginRound.dll" Private="true" />
+"@
             }
             Set-Content -LiteralPath Consumer.csproj -Value @"
 <Project Sdk="Microsoft.NET.Sdk">
@@ -123,10 +118,10 @@ foreach ($framework in $Frameworks) {
 
             $assets = Get-Content -LiteralPath obj/project.assets.json -Raw | ConvertFrom-Json -AsHashtable
             $locked = $assets.targets[$framework]
-            if ($locked.Count -ne 1 -or -not $locked.Contains("$id/$Version")) {
+            if ($locked.Count -ne 1 -or -not $locked.Contains("$PackageId/$Version")) {
                 throw "Unexpected restored package graph for $framework/$asset."
             }
-            if ($asset -ceq 'net8.0' -and -not $locked["$id/$Version"].runtime.Contains("lib/$asset/$id.dll")) {
+            if ($asset -ceq 'net8.0' -and -not $locked["$PackageId/$Version"].runtime.Contains("lib/$asset/KeelMatrix.MarginRound.dll")) {
                 throw "NuGet did not select the $asset assembly."
             }
 
