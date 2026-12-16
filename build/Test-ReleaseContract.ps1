@@ -5,7 +5,8 @@ $fence = [string][char]96 * 3
 $command = 'dotnet add package KeelMatrix.MarginRound --version 0.1.0'
 $readme = "## Install`n${fence}sh`n$command`n$fence"
 $heading = '## [0.1.0] - 2024-02-29'
-$notes = "### Added`n`n- Preserve supplied row and column totals."
+$capability = 'Rounds tables with fixed row and column totals.'
+$notes = "### Added`n`n- $capability"
 $changelog = "# Changelog`n`n## [Unreleased]`n`n$heading`n`n$notes"
 $today = [datetime]::UtcNow.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
 $tomorrow = [datetime]::UtcNow.AddDays(1).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
@@ -29,7 +30,7 @@ foreach ($ending in @("`n", "`r`n")) {
     $log = $changelog.Replace("`n", $ending)
     $install = $readme.Replace("`n", $ending)
     Assert-Accepted $log $install
-    $unrelated = "## [Unreleased]`n`n### Changed`n`n- Draft a separate improvement for 0.1.1."
+    $unrelated = "## Unreleased changes`n`n### v0.1.1 (Planned)`n`n- Draft a separate improvement for 0.1.1 and 0.1.10."
     Assert-Accepted $log.Replace('## [Unreleased]', $unrelated.Replace("`n", $ending)).Replace('2024-02-29', $today) $install
     Assert-Accepted $log ("~~~md`n## Install`nheading example`n~~~`n<!-- ## Install -->`n`n$readme`n`n## History`nOlder versions are listed in the changelog.".Replace("`n", $ending))
     $setext = $readme.Replace("## Install`n", "**Install**`n-------`n")
@@ -49,8 +50,8 @@ foreach ($ending in @("`n", "`r`n")) {
     $changelogCases = @(
         @{ Name = 'missing release'; Header = '## [Unreleased]'; Body = ''; Reason = 'exactly one changelog' }
         @{ Name = 'wrong version'; Header = $heading.Replace('0.1.0', '0.1.1'); Body = $notes; Reason = 'exactly one changelog' }
-        @{ Name = 'duplicate release'; Header = $heading; Body = "$notes`n`n$heading`n`n$notes"; Reason = 'exactly one' }
-        @{ Name = 'unfinalized duplicate'; Header = $heading; Body = "$notes`n`n## [0.1.0] - Planned"; Reason = 'exactly one' }
+        @{ Name = 'duplicate release'; Header = $heading; Body = "$notes`n`n$heading`n`n$notes"; Reason = 'target version must occur only' }
+        @{ Name = 'unfinalized duplicate'; Header = $heading; Body = "$notes`n`n## [0.1.0] - Planned"; Reason = 'target version must occur only' }
         @{ Name = 'planned heading'; Header = '## [0.1.0] - Planned'; Body = $notes; Reason = 'Finalize the changelog' }
         @{ Name = 'missing date'; Header = '## [0.1.0]'; Body = $notes; Reason = 'Finalize the changelog' }
         @{ Name = 'alternate target heading'; Header = '## [v0.1.0] - 2024-02-29'; Body = $notes; Reason = 'Finalize the changelog' }
@@ -81,19 +82,50 @@ foreach ($ending in @("`n", "`r`n")) {
     foreach ($copy in @('TBD', 'Draft entry', 'Placeholder', 'Unreleased', 'Package not yet published',
         'Coming soon', 'None', 'N/A', 'Insert release notes here', 'Release pending publication',
         "The package is not yet`n  published", "Release is pending`n  **publication**",
+        'Publication is currently pending final approval', 'Publication remains pending final approval',
+        "Publication is **currently**`n  _pending final approval_", "The package is **awaiting**`n  final approval",
         "The package will`n  be published after approval", 'The package is not published', 'The package has not been released')) {
-        $badLog = $log.Replace('- Preserve supplied row and column totals.', "- $copy.".Replace("`n", $ending))
+        $badLog = $log.Replace($capability, "$copy.".Replace("`n", $ending))
         Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'draft and placeholder wording' $copy
     }
-    foreach ($reference in @('0.1.0', '[0.1.0]', 'v0.1.0', '**0.1.0**', '`v0.1.0`', '[v**0.1.0**]')) {
-        foreach ($copy in @("### $reference (Planned)", "- $reference", "- Release $reference will be`n  published after approval.",
-            "$reference is pending`npublication.")) {
-            $badLog = $log.Replace('## [Unreleased]', "## [Unreleased]`n`n$copy".Replace("`n", $ending))
-            Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'out of Unreleased' $copy
+    $transitions = @(
+        @{ Marker = 'now'; Copy = 'The solver now accepts negative cells.' }
+        @{ Marker = 'no longer'; Copy = 'The solver no longer rejects negative cells.' }
+        @{ Marker = 'previously'; Copy = 'The solver previously rejected negative cells.' }
+        @{ Marker = 'formerly'; Copy = 'The solver formerly rejected negative cells.' }
+        @{ Marker = 'used to'; Copy = 'The solver used to reject negative cells.' }
+        @{ Marker = 'fixed'; Copy = 'Fixed a bug that lost column totals.' }
+        @{ Marker = 'fixed'; Copy = 'Rounds tables with fixed row totals and fixed a bug for negative cells.' }
+        @{ Marker = 'fixes'; Copy = 'The solver fixes a bug that lost column totals.' }
+        @{ Marker = 'corrected'; Copy = 'Corrected the sign on negative cells.' }
+        @{ Marker = 'resolved'; Copy = 'Resolved the column total defect.' }
+        @{ Marker = 'addressed'; Copy = 'Addressed a defect in the tie policy.' }
+        @{ Marker = 'this removes'; Copy = 'This removes the earlier limit on negative cells.' }
+        @{ Marker = 'this fixes'; Copy = 'This fixes the sign on negative cells.' }
+        @{ Marker = 'changed from'; Copy = 'The tie policy changed from column order to row order.' }
+    )
+    foreach ($case in $transitions) {
+        $words = $case.Marker -split ' ', 2
+        $wrapped = if ($words.Count -eq 2) { "**$($words[0])**${ending}  _$($words[1])_" } else { "**$($case.Marker)**${ending}  " }
+        $pattern = [regex]::new([regex]::Escape($case.Marker), 'IgnoreCase')
+        foreach ($copy in @($case.Copy, $pattern.Replace($case.Copy, ('**' + $case.Marker + '**')), $pattern.Replace($case.Copy, $wrapped))) {
+            $badLog = $log.Replace($capability, $copy)
+            Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'pre-release remediation history' $copy
+        }
+    }
+    foreach ($reference in @('0.1.0', '[0.1.0]', 'v0.1.0', '**0.1.0**', '`v0.1.0`', '[v**0.1.0**]', 'v0.1.0-rc.1')) {
+        foreach ($section in @('## [Unreleased]', '## Unreleased changes', '## Roadmap')) {
+            foreach ($copy in @("### $reference (Planned)", "> ### $reference", "- $reference",
+                "- Release $reference will be`n  published after approval.", "$reference is pending`npublication.")) {
+                $badLog = $log.Replace('## [Unreleased]', "$section`n`n$copy".Replace("`n", $ending))
+                Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'target version must occur only' $copy
+            }
         }
         $badLog = $log + "$ending- Release: $reference"
-        Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'competing target version' $reference
+        Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'target version must occur only' $reference
     }
+    $badLog = $log.Replace('## [Unreleased]', '# Unreleased changes')
+    Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'target version must occur only' 'release heading within a level-one Unreleased section'
 
     $wrongVersion = $command.Replace('0.1.0', '0.1.9')
     $wrongId = $command.Replace('KeelMatrix.MarginRound', 'KeelMatrix.Other')
@@ -109,6 +141,7 @@ foreach ($ending in @("`n", "`r`n")) {
         @{ Name = 'command under multiline Setext section'; Text = $setextHistory.Replace('**History**', "Product`n**History**") }
         @{ Name = 'wrong command with correct History'; Text = "$($readme.Replace($command, $wrongVersion))`n`n## History`n$command" }
         @{ Name = 'conflicting versions'; Text = $readme.Replace($command, "$command`n$wrongVersion") }
+        @{ Name = 'matching CLI outside Install'; Text = "$readme`n`n## History`n`n~~~sh`n$command`n~~~" }
         @{ Name = 'conflicting packages'; Text = $readme.Replace($command, "$wrongId`n$command") }
         @{ Name = 'conflicting noun-first form'; Text = $readme.Replace($command, "$command`ndotnet package add KeelMatrix.MarginRound") }
         @{ Name = 'duplicate Install'; Text = "$readme`n`nInstall`n-------`n$wrongVersion" }
@@ -124,9 +157,22 @@ foreach ($ending in @("`n", "`r`n")) {
         @{ Name = 'only Package Manager'; Text = "## Install`n`n$packageManager" }
         @{ Name = 'conflicting Package Manager version'; Text = "$readme`n`n$($packageManager.Replace('0.1.0', '0.1.9'))" }
         @{ Name = 'conflicting Package Manager ID in sibling'; Text = "$readme`n`n## Visual Studio`n`n$($packageManager.Replace('KeelMatrix.MarginRound', 'KeelMatrix.Other'))" }
+        @{ Name = 'Package Manager in Bash'; Text = "$readme`n`n$($packageManager.Replace('powershell', 'bash'))" }
+        @{ Name = 'Package Manager in unlabeled fence'; Text = "$readme`n`n$($packageManager.Replace('powershell', ''))" }
+        @{ Name = 'dotnet in C# fence'; Text = $readme.Replace($fence + 'sh', $fence + 'csharp') }
         @{ Name = 'unpinned Package Manager'; Text = "$readme`n`n$($packageManager.Replace(' -Version 0.1.0', ''))" }
         @{ Name = 'alternate dotnet version'; Text = "$readme`n`n## Alternate Install`n`n~~~sh`n$wrongVersion`n~~~" }
         @{ Name = 'unsupported NuGet install'; Text = "$readme`n`n~~~sh`nnuget install KeelMatrix.MarginRound -Version 0.1.9`n~~~" }
+        @{ Name = 'quoted dotnet'; Text = "$readme`n`n~~~powershell`n& 'dotnet' package add KeelMatrix.MarginRound --version 0.1.9`n~~~" }
+        @{ Name = 'quoted CLI at Windows path'; Text = "$readme`n`n~~~pwsh`n& 'C:\Program Files\dotnet\dotnet.exe' add app.csproj package KeelMatrix.MarginRound --version 0.1.9`n~~~" }
+        @{ Name = 'CLI at Unix path'; Text = "$readme`n`n~~~sh`n/usr/bin/dotnet add package KeelMatrix.MarginRound --version 0.1.9`n~~~" }
+        @{ Name = 'unsupported path with correct version'; Text = $readme.Replace($command, "./dotnet package add KeelMatrix.MarginRound --version 0.1.0") }
+        @{ Name = 'only a quoted executable'; Text = $readme.Replace($command, "& 'dotnet' add package KeelMatrix.MarginRound --version 0.1.0").Replace('```sh', '```pwsh') }
+        @{ Name = 'conflicting project reference'; Text = "$readme`n`n~~~xml`n<PackageReference Include='KeelMatrix.MarginRound' Version='0.1.9' />`n~~~" }
+        @{ Name = 'conflicting central pin'; Text = "$readme`n`n~~~xml`n<PackageVersion Include='KeelMatrix.MarginRound' Version='0.1.9' />`n~~~" }
+        @{ Name = 'matching but unsupported central pin'; Text = "$readme`n`n~~~xml`n<PackageVersion Update='KeelMatrix.MarginRound' Version='0.1.0' />`n~~~" }
+        @{ Name = 'project reference without a runnable command'; Text = "## Install`n`n~~~xml`n<PackageReference Include='KeelMatrix.MarginRound' Version='0.1.0' />`n~~~" }
+        @{ Name = 'central pin in prose'; Text = "$readme`n`nUse ``<PackageVersion Update='KeelMatrix.MarginRound' Version='0.1.9' />``." }
         @{ Name = 'wrapped command in alternate fence'; Text = "$readme`n`n~~~sh`ndotnet \`nadd package KeelMatrix.Other --version 0.1.9`n~~~" }
         @{ Name = 'installer inside a shell script'; Text = "## Install`n`n~~~sh`nif false; then`n$command`nfi`n~~~" }
         @{ Name = 'new H1 ends Install'; Text = "## Install`n`n# History`n$command" }

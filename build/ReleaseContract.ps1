@@ -38,34 +38,32 @@ function Get-ReleaseNotes([string] $Version, [string] $Changelog) {
     $document = 'The changelog'
     $markdown = (ConvertFrom-Markdown -InputObject $Changelog).Tokens
     $escapedVersion = [regex]::Escape($Version)
-    $versionReference = "(?<![\w.])v?$escapedVersion(?!\w|[.+-][\w])"
+    $versionReference = "(?<![\w.])v?$escapedVersion(?!\w|\.\d)"
     $targetHeading = $null
     $entries = [Collections.Generic.List[object]]::new()
     $inTarget = $false
-    $inUnreleased = $false
+    $inUnreleasedTitle = $false
 
     foreach ($block in $markdown) {
         if ($block -is [Markdig.Syntax.HeadingBlock] -and $block.Level -le 2) {
-            $heading = Get-VisibleText $block $document
-            $inTarget = $heading -match $versionReference
-            $inUnreleased = $block.Level -eq 2 -and $heading -match '^\[?Unreleased\]?$'
-            if ($inTarget) {
-                if ($targetHeading -or $block.Level -ne 2) {
-                    throw 'Expected exactly one changelog section for the package version.'
-                }
-                $targetHeading = $block
+            $inTarget = $false
+            if ($block.Level -eq 1) {
+                $inUnreleasedTitle = (Get-VisibleText $block $document) -match '^\[?Unreleased\b'
             }
-            continue
         }
 
         foreach ($leaf in Get-MarkdownLeaves $block $document) {
-            $text = Get-VisibleText $leaf $document
-            if ($inUnreleased -and ($text -match $versionReference -or
-                ($leaf -is [Markdig.Syntax.CodeBlock] -and $leaf.Lines.ToString() -match $versionReference))) {
-                throw 'Move the target release out of Unreleased in the changelog before tagging.'
+            $text = if ($leaf -is [Markdig.Syntax.CodeBlock]) { $leaf.Lines.ToString() } else { Get-VisibleText $leaf $document }
+            if ($text -notmatch $versionReference) { continue }
+
+            if ($targetHeading -or $leaf -ne $block -or $leaf -isnot [Markdig.Syntax.HeadingBlock] -or
+                $leaf.Level -ne 2 -or $inUnreleasedTitle) {
+                throw 'The changelog target version must occur only in its one top-level release heading.'
             }
+            $targetHeading = $leaf
+            $inTarget = $true
         }
-        if ($inTarget -and $block -isnot [Markdig.Syntax.HtmlBlock] -and
+        if ($inTarget -and $block -ne $targetHeading -and $block -isnot [Markdig.Syntax.HtmlBlock] -and
             $block -isnot [Markdig.Syntax.LinkReferenceDefinitionGroup]) {
             $entries.Add($block)
         }
@@ -91,10 +89,15 @@ function Get-ReleaseNotes([string] $Version, [string] $Changelog) {
     if ($lists.Count -eq 0) { throw 'The changelog Added section must include at least one substantive item.' }
 
     $unfinished = '\b(?:planned|unreleased|draft|tbd|todo|placeholder|coming soon|' +
-        '(?:not(?: yet| currently)?(?: been)?|will (?:not )?be|to be) (?:published|released|available)|' +
-        '(?:pending|awaiting) (?:publication|release|approval)|(?:publication|release) (?:is )?(?:still )?pending|' +
+        '(?:not(?: yet| currently)?(?: been)?|will (?:not )?be|yet to be|to be) (?:published|released|available)|' +
+        '(?:pending|awaiting) (?:final )?(?:publication|release|approval)|' +
+        '(?:publication|release|approval) (?:(?:is|remains) )?(?:still |currently )?(?:pending|awaiting)|' +
         'to be (?:announced|added|determined))\b'
     $placeholder = '^(?:n/?a|none|(?:add|insert) (?:release )?notes here)[.!]?$'
+    # “With fixed row and column totals” describes the input constraint.
+    $fixedConstraint = '\bwith fixed (?:row and column |row |column )?totals\b'
+    $transition = '\b(?:now|no longer|previously|formerly|used to|fixed|fixes|corrected|resolved|addressed|' +
+        'this removes|this fixes|changed from)\b'
     foreach ($list in $lists) {
         if ($list -isnot [Markdig.Syntax.ListBlock] -or $list.IsOrdered) {
             throw 'The first release changelog must contain one Added section with an unordered list of notes.'
@@ -110,8 +113,8 @@ function Get-ReleaseNotes([string] $Version, [string] $Changelog) {
             if ($text -match $unfinished -or $text -match $placeholder) {
                 throw 'Remove draft and placeholder wording from the changelog release entry.'
             }
-            if ($text -match "^(?:(?:release|version|tag)[: ]+)?\[?$versionReference") {
-                throw 'Remove the competing target version entry from the changelog Added section.'
+            if (($text -replace $fixedConstraint, ' ') -match $transition) {
+                throw 'Remove pre-release remediation history from the changelog Added notes.'
             }
         }
     }
@@ -127,8 +130,9 @@ function Assert-ReadmeInstall([string] $Readme, [string] $Surface, [string] $Pac
     $marker = 'under active development|the NuGet package is not available at this time|' +
         'Status[-: ]+Unreleased|Installation \(Coming Soon\)'
     $cli = 'dotnet[ \t]+(?:add[ \t]+package|package[ \t]+add)'
-    $installer = '(?<![\w-])(?:dotnet(?:\.exe)?\s+(?:add\b[^\r\n]*?\bpackage|package\s+add|tool\s+install)\b|' +
-        '(?:nuget(?:\.exe)?\s+install|Install-Package)\b)|<PackageReference\b'
+    # Identify installer families even when a command uses an executable path or shell quoting.
+    $installer = '(?<![\w.-])(?:dotnet(?:\.exe)?\s+(?:add\b.*?\bpackage|package\s+add|tool\s+install)\b|' +
+        '(?:nuget(?:\.exe)?\s+install|Install-Package)\b)|<\s*Package(?:Reference|Version)\b'
     $identity = [regex]::Escape($PackageId)
     $releaseVersion = [regex]::Escape($Version)
     $cliCommand = "^$cli[ \t]+$identity[ \t]+--version[ \t]+$releaseVersion$"
@@ -146,27 +150,29 @@ function Assert-ReadmeInstall([string] $Readme, [string] $Surface, [string] $Pac
         foreach ($leaf in Get-MarkdownLeaves $block $document) {
             $text = Get-VisibleText $leaf $document
             if ($text -match $marker) { throw "Finalize the $Surface README before tagging." }
-            if ($leaf -isnot [Markdig.Syntax.CodeBlock]) {
-                if ($text -match $installer) { throw "$document must put install commands in top-level shell fences." }
-                continue
+            if ($leaf -is [Markdig.Syntax.CodeBlock]) {
+                $text = $leaf.Lines.ToString()
+                if ($text -match $marker) { throw "Finalize the $Surface README before tagging." }
             }
-            $code = $leaf.Lines.ToString()
-            $joinedCode = $code -replace '[\\`^][ \t]*\r?\n', ' ' -replace '\s+', ' '
-            if ($joinedCode -notmatch $installer) { continue }
+            $recognitionText = $text -replace '[\\`^][ \t]*\r?\n', ' ' -replace '["''`]', '' -replace '\s+', ' '
+            if ($recognitionText -notmatch $installer) { continue }
 
             if ($leaf -isnot [Markdig.Syntax.FencedCodeBlock] -or $leaf.ClosingFencedCharCount -eq 0 -or
-                $leaf.Parent -isnot [Markdig.Syntax.MarkdownDocument] -or
-                ($leaf.Info -and $leaf.Info -notin 'sh', 'bash', 'shell', 'powershell', 'pwsh', 'ps1')) {
-                throw "$document must put install commands in top-level shell fences."
+                $leaf.Parent -isnot [Markdig.Syntax.MarkdownDocument]) {
+                throw "$document must put install commands in closed top-level shell fences."
             }
-            foreach ($line in ($code -split '\r?\n')) {
-                $command = $line.Trim()
-                if (-not $command) { continue }
-                if ($command -cmatch $cliCommand) {
-                    if ($inInstall) { $hasCli = $true }
-                } elseif ($command -notmatch $pmCommand) {
-                    throw "$document has a conflicting or unsupported install command. Expected $PackageId $Version."
+            $command = $text.Trim()
+            $powerShell = $leaf.Info -in 'powershell', 'pwsh', 'ps1'
+            if ($command -cmatch $cliCommand) {
+                if ($leaf.Info -and -not $powerShell -and $leaf.Info -notin 'sh', 'bash', 'shell') {
+                    throw "$document must put dotnet install commands in shell fences."
                 }
+                if (-not $inInstall) { throw "$document must put dotnet install commands in its Install section." }
+                $hasCli = $true
+            } elseif ($command -match $pmCommand) {
+                if (-not $powerShell) { throw "$document must put Package Manager Console commands in PowerShell fences." }
+            } else {
+                throw "$document has a conflicting or unsupported install example. Expected $PackageId $Version."
             }
         }
     }
