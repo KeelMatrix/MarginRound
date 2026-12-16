@@ -1,0 +1,78 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nuget-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  KEELMATRIX_NO_TELEMETRY: '1'
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          global-json-file: global.json
+          dotnet-version: '10.0.x'
+      - name: Validate exact tag artifacts
+        shell: pwsh
+        run: |
+          $scratch = Join-Path $env:RUNNER_TEMP 'marginround-release'
+          ./build/Validate.ps1 -Scratch $scratch
+          ./build/Test-Release.ps1 -Tag $env:GITHUB_REF_NAME -PackageDirectory "$scratch/packages" -NotesFile "$scratch/notes.md"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-artifacts
+          path: |
+            ${{ runner.temp }}/marginround-release/packages/*
+            ${{ runner.temp }}/marginround-release/notes.md
+          if-no-files-found: error
+
+  publish:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-artifacts
+          path: release
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: '11.0.x'
+      - name: Authenticate to NuGet.org
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
+        id: nuget
+        with:
+          user: dmitriyzen
+      - name: Push the package and matching symbols
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
+        run: |
+          $package = @(Get-ChildItem release/packages -Filter '*.nupkg')
+          if ($package.Count -ne 1 -or -not (Test-Path (Join-Path $package[0].DirectoryName ($package[0].BaseName + '.snupkg')))) {
+            throw 'Expected a single package and matching symbols.'
+          }
+          dotnet nuget push $package[0].FullName --source https://api.nuget.org/v3/index.json --api-key $env:NUGET_API_KEY
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Create GitHub release for the existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --notes-file release/notes.md release/packages/*
