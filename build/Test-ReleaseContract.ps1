@@ -32,7 +32,7 @@ foreach ($ending in @("`n", "`r`n")) {
     Assert-Accepted $log $install
     $unrelated = "## Unreleased changes`n`n### v0.1.1 (Planned)`n`n- Draft a separate improvement for 0.1.1 and 0.1.10."
     Assert-Accepted $log.Replace('## [Unreleased]', $unrelated.Replace("`n", $ending)).Replace('2024-02-29', $today) $install
-    Assert-Accepted $log ("~~~md`n## Install`nheading example`n~~~`n<!-- ## Install -->`n`n$readme`n`n## History`nOlder versions are listed in the changelog.".Replace("`n", $ending))
+    Assert-Accepted $log ("<!-- ## Install -->`n`n$readme`n`n## Usage`n`n~~~csharp`n// ## Install`nusing System;`n~~~".Replace("`n", $ending))
     $setext = $readme.Replace("## Install`n", "**Install**`n-------`n")
     $packageManager = "~~~powershell`nInstall-Package -Id KeelMatrix.MarginRound -Version 0.1.0`n~~~"
     Assert-Accepted $log ("$setext`n`n## Visual Studio`n`n$packageManager".Replace("`n", $ending))
@@ -42,6 +42,29 @@ foreach ($ending in @("`n", "`r`n")) {
     $wrappedLog = $log.Replace($notes.Replace("`n", $ending), $wrappedNotes.Replace("`n", $ending))
     $actual = Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $wrappedLog $install $install
     if ($actual -cne $wrappedNotes) { throw 'The valid soft wrap did not preserve the source notes.' }
+
+    $href = 'https://example.com/bounds'
+    $definition = "[bounds]: $href"
+    $linkedNotes = "$notes`n- Read the [input`n  bounds]($href)."
+    $linkedLog = $changelog.Replace($notes, "$linkedNotes`n`n$definition").Replace("`n", $ending)
+    $actual = Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $linkedLog $install $install
+    $expectedHref = 'href="' + $href + '"'
+    if ($actual -cne $linkedNotes -or -not (ConvertFrom-Markdown -InputObject $actual).Html.Contains($expectedHref)) {
+        throw 'The inline link must keep its destination in the extracted notes.'
+    }
+    foreach ($link in @('[input bounds][bounds]', "[input`n  bounds][bounds]", '[bounds][]', '[bounds]')) {
+        $referenceLog = "$changelog`n- Read the $link."
+        foreach ($source in @("$referenceLog`n`n$definition", $referenceLog.Replace('## [Unreleased]', "## [Unreleased]`n`n$definition"))) {
+            $referenceLogWithEnding = $source.Replace("`n", $ending)
+            Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $referenceLogWithEnding $install $install } 'self-contained' $link
+        }
+    }
+    foreach ($link in @('[input bounds](README.md#bounds)', '[input bounds](#bounds)', "![input bounds]($href)")) {
+        $nonPortable = "$changelog`n- Read the $link.".Replace("`n", $ending)
+        Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $nonPortable $install $install } 'self-contained' $link
+    }
+    $linkedHeading = ($changelog.Replace('### Added', '### [Added][bounds]') + "`n`n$definition").Replace("`n", $ending)
+    Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $linkedHeading $install $install } 'one Added section' 'reference link in the Added heading'
 
     foreach ($tag in @('v0.1.1', 'v00.1.0', 'v0.1.0-rc.1')) {
         Assert-Rejected { Assert-ReleaseContract $tag 'KeelMatrix.MarginRound' '0.1.0' $log $install $install } 'match the package version' $tag
@@ -84,7 +107,11 @@ foreach ($ending in @("`n", "`r`n")) {
         "The package is not yet`n  published", "Release is pending`n  **publication**",
         'Publication is currently pending final approval', 'Publication remains pending final approval',
         "Publication is **currently**`n  _pending final approval_", "The package is **awaiting**`n  final approval",
-        "The package will`n  be published after approval", 'The package is not published', 'The package has not been released')) {
+        "The package will`n  be published after approval", 'The package is not published', 'The package has not been released',
+        'Publication awaits approval', "Publication **awaits**`n  approval",
+        'This version still needs approval before it can be published', "This version still needs **approval**`n  before it can be published",
+        'The package will ship after approval', "The package will`n  **ship** next week",
+        'No release date has been set', "No`n  **date** has been set", 'This version must still be approved')) {
         $badLog = $log.Replace($capability, "$copy.".Replace("`n", $ending))
         Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'draft and placeholder wording' $copy
     }
@@ -130,6 +157,7 @@ foreach ($ending in @("`n", "`r`n")) {
     $wrongVersion = $command.Replace('0.1.0', '0.1.9')
     $wrongId = $command.Replace('KeelMatrix.MarginRound', 'KeelMatrix.Other')
     $setextHistory = "## Install`n`n**History**`n-----------`n`n~~~sh`n$command`n~~~"
+    Assert-Accepted $log ("![stable](https://img.shields.io/badge/release-stable-green)`n`n$readme`n`n## Usage`n`n~~~csharp`n#if NET8_0`nusing KeelMatrix.MarginRound;`n#endif`n~~~".Replace("`n", $ending))
     $readmeCases = @(
         @{ Name = 'wrong version'; Text = $readme.Replace($command, $wrongVersion) }
         @{ Name = 'wrong package ID'; Text = $readme.Replace($command, $wrongId) }
@@ -152,6 +180,7 @@ foreach ($ending in @("`n", "`r`n")) {
         @{ Name = 'quoted Install heading'; Text = $readme.Replace('## Install', '> ## Install') }
         @{ Name = 'nested Install fence'; Text = "## Install`n`n> ~~~sh`n> $command`n> ~~~" }
         @{ Name = 'unclosed Install fence'; Text = "## Install`n`n~~~sh`n$command" }
+        @{ Name = 'install fence with arguments'; Text = $readme.Replace($fence + 'sh', $fence + 'sh extra') }
         @{ Name = 'inline command only'; Text = '## Install' + "`n`n" + '`' + $command + '`' }
         @{ Name = 'wrapped alternate command'; Text = "$readme`n`n## Alternate`n`nTry dotnet package`nadd Other --version 0.1.9." }
         @{ Name = 'only Package Manager'; Text = "## Install`n`n$packageManager" }
@@ -173,6 +202,17 @@ foreach ($ending in @("`n", "`r`n")) {
         @{ Name = 'matching but unsupported central pin'; Text = "$readme`n`n~~~xml`n<PackageVersion Update='KeelMatrix.MarginRound' Version='0.1.0' />`n~~~" }
         @{ Name = 'project reference without a runnable command'; Text = "## Install`n`n~~~xml`n<PackageReference Include='KeelMatrix.MarginRound' Version='0.1.0' />`n~~~" }
         @{ Name = 'central pin in prose'; Text = "$readme`n`nUse ``<PackageVersion Update='KeelMatrix.MarginRound' Version='0.1.9' />``." }
+        @{ Name = 'file-based package declaration'; Text = "$readme`n`n~~~csharp`n#:package KeelMatrix.MarginRound@0.1.9`n~~~" }
+        @{ Name = 'matching file-based declaration'; Text = "$readme`n`n~~~csharp`n  #:package KeelMatrix.MarginRound@0.1.0`n~~~" }
+        @{ Name = 'file-based declaration without version'; Text = "$readme`n`n~~~cs`n#:package KeelMatrix.MarginRound`n~~~" }
+        @{ Name = 'file-based declaration in inline code'; Text = "$readme`n`nUse ``#:package KeelMatrix.MarginRound@0.1.9``." }
+        @{ Name = 'NuGet script reference'; Text = "$readme`n`n~~~csharp`n#r `"nuget: KeelMatrix.MarginRound, 0.1.9`"`n~~~" }
+        @{ Name = 'package declaration in an indented block'; Text = "$readme`n`n    #:package KeelMatrix.MarginRound@0.1.9" }
+        @{ Name = 'project reference in a C# fence'; Text = "$readme`n`n~~~csharp`n<PackageReference Include='KeelMatrix.MarginRound' Version='0.1.9' />`n~~~" }
+        @{ Name = 'unsupported command fence'; Text = "$readme`n`n~~~ruby`nexample`n~~~" }
+        @{ Name = 'unsupported second shell command'; Text = "$readme`n`n~~~sh`nother-tool install KeelMatrix.MarginRound 0.1.9`n~~~" }
+        @{ Name = 'unclosed usage fence'; Text = "$readme`n`n## Usage`n`n~~~csharp`nusing System;" }
+        @{ Name = 'nested usage fence'; Text = "$readme`n`n> ~~~csharp`n> using System;`n> ~~~" }
         @{ Name = 'wrapped command in alternate fence'; Text = "$readme`n`n~~~sh`ndotnet \`nadd package KeelMatrix.Other --version 0.1.9`n~~~" }
         @{ Name = 'installer inside a shell script'; Text = "## Install`n`n~~~sh`nif false; then`n$command`nfi`n~~~" }
         @{ Name = 'new H1 ends Install'; Text = "## Install`n`n# History`n$command" }
@@ -186,6 +226,12 @@ foreach ($ending in @("`n", "`r`n")) {
         "> [!IMPORTANT]`n> This project is currently under active development and has not yet been released.",
         "> [!IMPORTANT]`n> This project is currently under`n> **active development** and has not yet`n> been released.",
         '![Status: Unreleased](https://img.shields.io/badge/Status-Unreleased-yellow)',
+        '![Current status](https://img.shields.io/badge/release-unreleased-yellow)',
+        '![Unreleased](https://example.com/status-yellow.svg)',
+        '[![Current build](https://img.shields.io/badge/release-%75nreleased-yellow)](https://example.com)',
+        "![Status]`n`n[Status]: https://img.shields.io/badge/Release-Coming%20Soon-yellow",
+        '> The package is **not yet available**.',
+        '## Unreleased',
         '## Installation (Coming Soon)', "**Installation (Coming Soon)**`n-------------------"
     )) {
         $bad = $marker.Replace("`n", $ending) + $ending + $ending + $install

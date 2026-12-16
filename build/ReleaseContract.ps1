@@ -1,25 +1,26 @@
-function Get-MarkdownText($Inline, [string] $Document) {
-    # Walk inline nodes so emphasis, links and line wrapping do not split visible text.
+function Get-MarkdownInlines($Inline) {
     for ($node = $Inline.FirstChild; $null -ne $node; $node = $node.NextSibling) {
+        ,$node
+        if ($node -is [Markdig.Syntax.Inlines.ContainerInline]) { Get-MarkdownInlines $node }
+    }
+}
+
+function Get-VisibleText($Inline, [string] $Document) {
+    # Walk inline nodes so emphasis, links and line wrapping do not split visible text.
+    $parts = foreach ($node in Get-MarkdownInlines $Inline) {
         if ($node -is [Markdig.Syntax.Inlines.HtmlInline]) {
             if ($node.Tag -notmatch '\A<!--[\s\S]*-->\z') { throw "$Document uses unsupported inline HTML." }
-        } elseif ($node -is [Markdig.Syntax.Inlines.LinkInline] -and $node.IsImage -and
-            $node.Url -match 'Status[-_ ]+Unreleased') {
-            'Status: Unreleased'
-        } elseif ($node -is [Markdig.Syntax.Inlines.ContainerInline]) {
-            Get-MarkdownText $node $Document
         } elseif ($node -is [Markdig.Syntax.Inlines.LineBreakInline]) {
             ' '
         } elseif ($node -is [Markdig.Syntax.Inlines.HtmlEntityInline]) {
             $node.Transcoded.ToString()
+        } elseif ($node -is [Markdig.Syntax.Inlines.AutolinkInline]) {
+            $node.Url
         } elseif ($node -is [Markdig.Syntax.Inlines.LiteralInline] -or $node -is [Markdig.Syntax.Inlines.CodeInline]) {
             $node.Content.ToString()
         }
     }
-}
-
-function Get-VisibleText($Block, [string] $Document) {
-    return ((Get-MarkdownText $Block.Inline $Document) -join '' -replace '\s+', ' ').Trim()
+    return ($parts -join '' -replace '\s+', ' ').Trim()
 }
 
 function Get-MarkdownLeaves($Block, [string] $Document) {
@@ -48,12 +49,12 @@ function Get-ReleaseNotes([string] $Version, [string] $Changelog) {
         if ($block -is [Markdig.Syntax.HeadingBlock] -and $block.Level -le 2) {
             $inTarget = $false
             if ($block.Level -eq 1) {
-                $inUnreleasedTitle = (Get-VisibleText $block $document) -match '^\[?Unreleased\b'
+                $inUnreleasedTitle = (Get-VisibleText $block.Inline $document) -match '^\[?Unreleased\b'
             }
         }
 
         foreach ($leaf in Get-MarkdownLeaves $block $document) {
-            $text = if ($leaf -is [Markdig.Syntax.CodeBlock]) { $leaf.Lines.ToString() } else { Get-VisibleText $leaf $document }
+            $text = if ($leaf -is [Markdig.Syntax.CodeBlock]) { $leaf.Lines.ToString() } else { Get-VisibleText $leaf.Inline $document }
             if ($text -notmatch $versionReference) { continue }
 
             if ($targetHeading -or $leaf -ne $block -or $leaf -isnot [Markdig.Syntax.HeadingBlock] -or
@@ -82,16 +83,16 @@ function Get-ReleaseNotes([string] $Version, [string] $Changelog) {
     }
 
     if ($entries.Count -eq 0 -or $entries[0] -isnot [Markdig.Syntax.HeadingBlock] -or
-        $entries[0].Level -ne 3 -or (Get-VisibleText $entries[0] $document) -cne 'Added') {
+        $Changelog.Substring($entries[0].Span.Start, $entries[0].Span.Length) -cne '### Added') {
         throw 'The first release changelog must contain one Added section.'
     }
     $lists = @($entries | Select-Object -Skip 1)
     if ($lists.Count -eq 0) { throw 'The changelog Added section must include at least one substantive item.' }
 
-    $unfinished = '\b(?:planned|unreleased|draft|tbd|todo|placeholder|coming soon|' +
-        '(?:not(?: yet| currently)?(?: been)?|will (?:not )?be|yet to be|to be) (?:published|released|available)|' +
-        '(?:pending|awaiting) (?:final )?(?:publication|release|approval)|' +
-        '(?:publication|release|approval) (?:(?:is|remains) )?(?:still |currently )?(?:pending|awaiting)|' +
+    # Added notes describe capabilities. Release logistics belong in the heading or the release process.
+    $releaseLogistics = '\b(?:approv(?:als?|e[ds]?|ing)|availab(?:le|ility)|dates?|publications?|' +
+        '(?:un)?publish(?:ed|ers?|es|ing)?|(?:un|pre-?)?releas(?:e[ds]?|ing)|ship(?:s|ped|ping|ments?)?)\b'
+    $unfinished = '\b(?:planned|draft|tbd|todo|placeholder|coming soon|pending|await(?:s|ed|ing)?|' +
         'to be (?:announced|added|determined))\b'
     $placeholder = '^(?:n/?a|none|(?:add|insert) (?:release )?notes here)[.!]?$'
     # “With fixed row and column totals” describes the input constraint.
@@ -106,15 +107,23 @@ function Get-ReleaseNotes([string] $Version, [string] $Changelog) {
             if ($item.Count -ne 1 -or $item[0] -isnot [Markdig.Syntax.ParagraphBlock]) {
                 throw 'Each changelog Added item must be one paragraph.'
             }
-            $text = Get-VisibleText $item[0] $document
+            $text = Get-VisibleText $item[0].Inline $document
             if ($text -notmatch '\p{L}') {
                 throw 'The changelog Added section must include substantive items.'
             }
-            if ($text -match $unfinished -or $text -match $placeholder) {
-                throw 'Remove draft and placeholder wording from the changelog release entry.'
+            if ($text -match $releaseLogistics -or $text -match $unfinished -or $text -match $placeholder) {
+                throw 'Remove release logistics, draft and placeholder wording from the changelog release entry.'
             }
             if (($text -replace $fixedConstraint, ' ') -match $transition) {
                 throw 'Remove pre-release remediation history from the changelog Added notes.'
+            }
+            foreach ($node in Get-MarkdownInlines $item[0].Inline) {
+                if ($node -is [Markdig.Syntax.Inlines.LinkInline] -or $node -is [Markdig.Syntax.Inlines.AutolinkInline]) {
+                    if ($node.Reference -or $node.IsImage -or $node.Url -notmatch '^https://' -or
+                        -not [uri]::IsWellFormedUriString($node.Url, [UriKind]::Absolute)) {
+                        throw 'The changelog Added notes must use self-contained HTTPS links. Use an inline link instead of a reference.'
+                    }
+                }
             }
         }
     }
@@ -127,12 +136,13 @@ function Get-ReleaseNotes([string] $Version, [string] $Changelog) {
 function Assert-ReadmeInstall([string] $Readme, [string] $Surface, [string] $PackageId, [string] $Version) {
     $document = "The $Surface README"
     $markdown = (ConvertFrom-Markdown -InputObject $Readme).Tokens
-    $marker = 'under active development|the NuGet package is not available at this time|' +
-        'Status[-: ]+Unreleased|Installation \(Coming Soon\)'
+    $marker = '\b(?:unreleased|pre[ -]?release|coming[ -]soon|under active development|work in progress|' +
+        'not (?:yet )?(?:been )?(?:published|released|available)|' +
+        'pending (?:approval|release|publication)|(?:release|publication) pending)\b'
     $cli = 'dotnet[ \t]+(?:add[ \t]+package|package[ \t]+add)'
-    # Identify installer families even when a command uses an executable path or shell quoting.
+    # Reject common installers and declarations in prose or mislabeled C# blocks as well.
     $installer = '(?<![\w.-])(?:dotnet(?:\.exe)?\s+(?:add\b.*?\bpackage|package\s+add|tool\s+install)\b|' +
-        '(?:nuget(?:\.exe)?\s+install|Install-Package)\b)|<\s*Package(?:Reference|Version)\b'
+        '(?:nuget(?:\.exe)?\s+install|Install-Package)\b)|<\s*Package(?:Reference|Version)\b|#\s*:\s*package\b'
     $identity = [regex]::Escape($PackageId)
     $releaseVersion = [regex]::Escape($Version)
     $cliCommand = "^$cli[ \t]+$identity[ \t]+--version[ \t]+$releaseVersion$"
@@ -143,23 +153,36 @@ function Assert-ReadmeInstall([string] $Readme, [string] $Surface, [string] $Pac
 
     foreach ($block in $markdown) {
         if ($block -is [Markdig.Syntax.HeadingBlock] -and $block.Level -le 2) {
-            $inInstall = $block.Level -eq 2 -and (Get-VisibleText $block $document) -ceq 'Install'
+            $inInstall = $block.Level -eq 2 -and (Get-VisibleText $block.Inline $document) -ceq 'Install'
             if ($inInstall) { $installCount++ }
         }
 
         foreach ($leaf in Get-MarkdownLeaves $block $document) {
-            $text = Get-VisibleText $leaf $document
-            if ($text -match $marker) { throw "Finalize the $Surface README before tagging." }
-            if ($leaf -is [Markdig.Syntax.CodeBlock]) {
-                $text = $leaf.Lines.ToString()
-                if ($text -match $marker) { throw "Finalize the $Surface README before tagging." }
-            }
+            $text = if ($leaf -is [Markdig.Syntax.CodeBlock]) { $leaf.Lines.ToString() } else { Get-VisibleText $leaf.Inline $document }
+            if (($text -replace '\s+', ' ') -match $marker) { throw "Finalize the $Surface README before tagging." }
             $recognitionText = $text -replace '[\\`^][ \t]*\r?\n', ' ' -replace '["''`]', '' -replace '\s+', ' '
-            if ($recognitionText -notmatch $installer) { continue }
+            if ($leaf -isnot [Markdig.Syntax.CodeBlock]) {
+                foreach ($node in Get-MarkdownInlines $leaf.Inline) {
+                    if ($node -is [Markdig.Syntax.Inlines.LinkInline] -and $node.IsImage) {
+                        $destination = [uri]::UnescapeDataString([string] $node.Url) -replace '[-_+]+', ' '
+                        if ($destination -match $marker -or (Get-VisibleText $node $document) -match $marker) {
+                            throw "Finalize the $Surface README before tagging."
+                        }
+                    }
+                }
+                if ($recognitionText -match $installer) { throw "$document must put install commands in supported fences." }
+                continue
+            }
 
             if ($leaf -isnot [Markdig.Syntax.FencedCodeBlock] -or $leaf.ClosingFencedCharCount -eq 0 -or
-                $leaf.Parent -isnot [Markdig.Syntax.MarkdownDocument]) {
-                throw "$document must put install commands in closed top-level shell fences."
+                $leaf.Parent -isnot [Markdig.Syntax.MarkdownDocument] -or $leaf.Arguments) {
+                throw "$document must put examples in closed top-level fences with no fence arguments."
+            }
+            if ($leaf.Info -ceq 'csharp' -and -not $inInstall) {
+                if ($text -match '(?m)^[ \t]*#[ \t]*(?::|r\b|load\b)' -or $recognitionText -match $installer) {
+                    throw "$document C# usage examples must omit package declarations and script directives."
+                }
+                continue
             }
             $command = $text.Trim()
             $powerShell = $leaf.Info -in 'powershell', 'pwsh', 'ps1'
