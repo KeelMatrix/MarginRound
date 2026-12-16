@@ -25,6 +25,10 @@ public sealed class RoundedTable
     public decimal TotalAbsoluteError { get; }
 
     /// <summary>Gets the deterministic tie policy identifier, <c>ordered-ssp-v1</c>.</summary>
+    /// <remarks>
+    /// A change to tie behavior requires a new identifier and release notes that explain
+    /// compatibility for callers comparing results across versions.
+    /// </remarks>
     public string TiePolicy => "ordered-ssp-v1";
 
     /// <summary>Gets the rounded value at the zero-based row and column.</summary>

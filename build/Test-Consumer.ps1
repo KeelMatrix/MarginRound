@@ -64,6 +64,17 @@ var rerouted = MarginRounder.Round(new decimal[,] { { 0.5m, 0.5m, 0m }, { 0.5m, 
 if (rerouted[0, 0] != 0 || rerouted[0, 1] != 1 || rerouted[0, 2] != 0 ||
     rerouted[1, 0] != 1 || rerouted[1, 1] != 0 || rerouted[1, 2] != 0)
     throw new InvalidOperationException("Unexpected rerouted tie result.");
+
+// Reversing the columns changes which original cells round up.
+var ordered = MarginRounder.Round(new decimal[,] { { 0.005m, 0.015m }, { 0.025m, 0.035m } },
+    new decimal[] { 0.02m, 0.06m }, new decimal[] { 0.03m, 0.05m }, 2).Table!;
+var reordered = MarginRounder.Round(new decimal[,] { { 0.015m, 0.005m }, { 0.035m, 0.025m } },
+    new decimal[] { 0.02m, 0.06m }, new decimal[] { 0.05m, 0.03m }, 2).Table!;
+if (ordered[0, 0] != 0.01m || ordered[0, 1] != 0.01m || ordered[1, 0] != 0.02m || ordered[1, 1] != 0.04m ||
+    reordered[0, 0] != 0.02m || reordered[0, 1] != 0m || reordered[1, 0] != 0.03m || reordered[1, 1] != 0.03m ||
+    ordered.TotalAbsoluteError != 0.02m || reordered.TotalAbsoluteError != 0.02m ||
+    ordered.TiePolicy != "ordered-ssp-v1" || reordered.TiePolicy != ordered.TiePolicy)
+    throw new InvalidOperationException("Unexpected result after reordering tied columns.");
 '@
 
 New-Item -Path $Scratch -ItemType Directory | Out-Null

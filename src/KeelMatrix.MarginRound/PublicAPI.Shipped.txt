@@ -1,1 +1,21 @@
 #nullable enable
+KeelMatrix.MarginRound.MarginRounder
+KeelMatrix.MarginRound.RoundedTable
+KeelMatrix.MarginRound.RoundedTable.ColumnCount.get -> int
+KeelMatrix.MarginRound.RoundedTable.Digits.get -> int
+KeelMatrix.MarginRound.RoundedTable.RowCount.get -> int
+KeelMatrix.MarginRound.RoundedTable.TiePolicy.get -> string!
+KeelMatrix.MarginRound.RoundedTable.ToArray() -> decimal[,]!
+KeelMatrix.MarginRound.RoundedTable.TotalAbsoluteError.get -> decimal
+KeelMatrix.MarginRound.RoundedTable.this[int row, int column].get -> decimal
+KeelMatrix.MarginRound.RoundingResult
+KeelMatrix.MarginRound.RoundingResult.ColumnWitness.get -> System.Collections.Generic.IReadOnlyList<int>!
+KeelMatrix.MarginRound.RoundingResult.RowWitness.get -> System.Collections.Generic.IReadOnlyList<int>!
+KeelMatrix.MarginRound.RoundingResult.Status.get -> KeelMatrix.MarginRound.RoundingStatus
+KeelMatrix.MarginRound.RoundingResult.Table.get -> KeelMatrix.MarginRound.RoundedTable?
+KeelMatrix.MarginRound.RoundingStatus
+KeelMatrix.MarginRound.RoundingStatus.JointlyInfeasible = 3 -> KeelMatrix.MarginRound.RoundingStatus
+KeelMatrix.MarginRound.RoundingStatus.MarginOutOfBounds = 2 -> KeelMatrix.MarginRound.RoundingStatus
+KeelMatrix.MarginRound.RoundingStatus.Success = 0 -> KeelMatrix.MarginRound.RoundingStatus
+KeelMatrix.MarginRound.RoundingStatus.UnequalGrandTotals = 1 -> KeelMatrix.MarginRound.RoundingStatus
+static KeelMatrix.MarginRound.MarginRounder.Round(decimal[,]! cells, decimal[]! rowTargets, decimal[]! columnTargets, int digits, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> KeelMatrix.MarginRound.RoundingResult!

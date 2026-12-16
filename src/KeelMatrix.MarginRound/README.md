@@ -72,7 +72,9 @@ Use 1–64 rows and 1–64 columns, with matching target lengths and `digits` fr
 
 ## Determinism and integration
 
-Equal-cost solutions follow the `ordered-ssp-v1` tie policy. It uses fixed input traversal order, so reordering rows or columns can change which optimum is selected. Keep all input arrays stable until the synchronous call returns. Concurrent calls are supported on stable inputs. A canceled call throws `OperationCanceledException` with the supplied token.
+Equal-cost solutions follow the `ordered-ssp-v1` tie policy. See the [tie compatibility rules](https://github.com/KeelMatrix/MarginRound#determinism-and-integration) when comparing results across versions.
+
+Keep all input arrays stable until the synchronous call returns. Concurrent calls are supported on stable inputs. A canceled call throws `OperationCanceledException` with the supplied token.
 
 Package assets target `net8.0` and `netstandard2.0`. The execution targets for this release are .NET 10 and .NET 11 on Windows x64, Linux glibc x64 and macOS arm64. Other runtime and architecture combinations, trimming and Native AOT are outside the supported matrix.
 

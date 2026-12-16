@@ -82,6 +82,8 @@ Use 1–64 rows and 1–64 columns, with matching target lengths and `digits` fr
 
 Equal-cost solutions follow the `ordered-ssp-v1` tie policy. It uses fixed input traversal order, so reordering rows or columns can change which optimum is selected. Keep all input arrays stable until the synchronous call returns. Concurrent calls are supported on stable inputs. A canceled call throws `OperationCanceledException` with the supplied token.
 
+If tie behavior changes in a future release, `RoundedTable.TiePolicy` will return a new identifier. The changelog will explain the compatibility impact. Compare identifiers when checking tied results against results from an earlier version.
+
 Package assets target `net8.0` and `netstandard2.0`. The execution targets for this release are .NET 10 and .NET 11 on Windows x64, Linux glibc x64 and macOS arm64. Other runtime and architecture combinations, trimming and Native AOT are outside the supported matrix.
 
 MarginRound uses managed framework APIs and runs in memory without telemetry, logging, network access or persistence. Supply your own totals and a consistent unit for the whole table. The library applies no currency, accounting, tax or allocation policy.
