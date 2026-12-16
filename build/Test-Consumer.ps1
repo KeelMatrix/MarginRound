@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)] [string] $PackageDirectory,
     [Parameter(Mandatory)] [string] $Version,
+    [Parameter(Mandatory)] [string] $Revision,
     [Parameter(Mandatory)] [string] $Scratch,
     [Parameter(Mandatory)] [string] $Sdk,
     [string[]] $Frameworks = @('net10.0', 'net11.0')
@@ -44,8 +45,13 @@ var target = (System.Runtime.Versioning.TargetFrameworkAttribute)Attribute.GetCu
     assembly, typeof(System.Runtime.Versioning.TargetFrameworkAttribute))!;
 if (target.FrameworkName != expectedFramework || Environment.Version.Major.ToString() != args[1])
     throw new InvalidOperationException($"Unexpected asset/runtime: {target.FrameworkName}, {Environment.Version}.");
-if (assembly.GetName().Version?.ToString() != args[2])
-    throw new InvalidOperationException("Unexpected assembly version.");
+var fileVersion = (System.Reflection.AssemblyFileVersionAttribute)Attribute.GetCustomAttribute(
+    assembly, typeof(System.Reflection.AssemblyFileVersionAttribute))!;
+var informational = (System.Reflection.AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(
+    assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute))!;
+if (assembly.GetName().Version?.ToString() != args[2] || fileVersion.Version != args[2] ||
+    informational.InformationalVersion != args[3])
+    throw new InvalidOperationException("Unexpected assembly version or source revision.");
 
 var tied = MarginRounder.Round(new decimal[,] { { -0.5m, -0.5m }, { -0.5m, -0.5m } },
     new decimal[] { -1m, -1m }, new decimal[] { -1m, -1m }, 0).Table!;
@@ -115,7 +121,7 @@ foreach ($framework in $Frameworks) {
 
             $expectedFramework = if ($asset -ceq 'net8.0') { '.NETCoreApp,Version=v8.0' } else { '.NETStandard,Version=v2.0' }
             $runtimeMajor = ([version]($framework.Substring(3))).Major
-            $actual = @(dotnet run --project Consumer.csproj -c Release --no-restore -- $expectedFramework $runtimeMajor "$Version.0")
+            $actual = @(dotnet run --project Consumer.csproj -c Release --no-restore -- $expectedFramework $runtimeMajor "$Version.0" "$Version+$Revision")
             if ($LASTEXITCODE -or ($actual -join '|') -cne $expectedOutput) {
                 throw "Consumer failed for $framework/$asset. Output: $($actual -join ', ')"
             }

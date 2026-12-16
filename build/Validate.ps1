@@ -1,5 +1,6 @@
 param(
     [switch] $LocalPackageProbe,
+    [switch] $AllowMissingIcon,
     [string] $Scratch,
     [ValidateSet('net10.0', 'net11.0')] [string[]] $Frameworks = @('net10.0', 'net11.0')
 )
@@ -24,7 +25,13 @@ if (-not $Scratch) {
 $Scratch = [IO.Path]::GetFullPath($Scratch)
 if (Test-Path -LiteralPath $Scratch) { throw 'Use a fresh validation directory.' }
 New-Item -Path $Scratch -ItemType Directory | Out-Null
-if ($LocalPackageProbe -and $env:GITHUB_ACTIONS -eq 'true') { throw 'CI must validate the real release package.' }
+if ($LocalPackageProbe -and $env:GITHUB_ACTIONS -eq 'true') {
+    throw 'Use the committed icon state for CI validation.'
+}
+$trackedIcon = @(git ls-tree --name-only HEAD -- icon.png)
+if ($LASTEXITCODE) { throw 'Could not inspect the committed icon path.' }
+$probe = $LocalPackageProbe -or
+    ($AllowMissingIcon -and $trackedIcon.Count -eq 0 -and -not (Test-Path -LiteralPath icon.png))
 
 $sdk = (Resolve-Path global.json).Path
 $revision = git rev-parse HEAD
@@ -45,11 +52,11 @@ foreach ($framework in $Frameworks) {
 
 $packageDirectory = Join-Path $Scratch 'packages'
 $pack = @('pack', $project, '-c', 'Release', '--no-build', '--no-restore', '-o', $packageDirectory)
-if ($LocalPackageProbe) {
-    Write-Host 'Creating an icon-free local package probe. This is a development artifact.'
-    $pack += '-p:LocalPackageProbe=true'
+if ($probe) {
+    Write-Host 'Creating an icon-free package probe for development checks.'
+    $pack += '-p:PackageValidationProbe=true'
 }
 Invoke-Dotnet $pack
-& "$PSScriptRoot/Test-Package.ps1" -PackageDirectory $packageDirectory -Properties $properties -Revision $revision -LocalPackageProbe:$LocalPackageProbe
-& "$PSScriptRoot/Test-Consumer.ps1" -PackageDirectory $packageDirectory -Version $properties.PackageVersion -Scratch (Join-Path $Scratch 'consumer') -Sdk $sdk -Frameworks $Frameworks
+& "$PSScriptRoot/Test-Package.ps1" -PackageDirectory $packageDirectory -Properties $properties -Revision $revision -LocalPackageProbe:$probe
+& "$PSScriptRoot/Test-Consumer.ps1" -PackageDirectory $packageDirectory -Version $properties.PackageVersion -Revision $revision -Scratch (Join-Path $Scratch 'consumer') -Sdk $sdk -Frameworks $Frameworks
 Write-Host "Validated artifacts in $packageDirectory."

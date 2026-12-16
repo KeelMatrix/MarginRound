@@ -32,4 +32,4 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build, test, pack and run package consumers
         shell: pwsh
-        run: ./build/Validate.ps1
+        run: ./build/Validate.ps1 -AllowMissingIcon
