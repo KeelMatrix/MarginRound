@@ -26,11 +26,12 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
     <AdditionalFiles Include="PublicAPI.Shipped.txt;PublicAPI.Unshipped.txt" />
-    <None Update="README.md" Pack="true" PackagePath="/" />
+    <None Remove="README.md" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
     <None Include="../../LICENSE" Pack="true" PackagePath="/" />
     <None Include="../../icon.png" Pack="true" PackagePath="/" Condition="'$(LocalPackageProbe)' != 'true'" />
   </ItemGroup>
-  <Target Name="CheckLocalPackageProbe" BeforeTargets="Pack" Condition="'$(LocalPackageProbe)' == 'true' and '$(ContinuousIntegrationBuild)' == 'true'">
+  <Target Name="CheckLocalPackageProbe" BeforeTargets="GenerateNuspec" Condition="'$(LocalPackageProbe)' == 'true' and '$(ContinuousIntegrationBuild)' == 'true'">
     <Error Text="A local package probe cannot run as a CI build." />
   </Target>
 </Project>
