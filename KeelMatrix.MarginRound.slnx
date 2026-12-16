@@ -1,0 +1,8 @@
+<Solution>
+    <Folder Name="/src/">
+        <Project Path="src/KeelMatrix.MarginRound/KeelMatrix.MarginRound.csproj" />
+    </Folder>
+    <Folder Name="/tests/">
+        <Project Path="tests/KeelMatrix.MarginRound.Tests/KeelMatrix.MarginRound.Tests.csproj" />
+    </Folder>
+</Solution>
