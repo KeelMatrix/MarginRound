@@ -193,11 +193,33 @@ foreach ($ending in @("`n", "`r`n")) {
         'The package is not available until .NET 11 (Native AOT only).',
         'The package is not available until next week on unsupported platforms.',
         'The package is not available from NuGet, for Native AOT until runtime support is added.',
-        'The package is not available from NuGet and for installation on unsupported platforms.'
+        'The package is not available from NuGet and for installation on unsupported platforms.',
+        'For Native AOT: the package is not available from NuGet yet.',
+        'For Native AOT, after next week, the package is unavailable.',
+        'For Native AOT or for trimming, the package is unavailable.',
+        'The package is not available for Native AOT or for trimming.',
+        'The package is not available (for Native AOT or for trimming).',
+        'The package is unavailable for Native AOT and is not available on unsupported platforms.',
+        "The package is unavailable for **Native AOT**,`nbut not available on Linux.",
+        'The package is unavailable for Native AOT. The package is not available on Windows.',
+        'The package is unavailable for Native AOT but the package is not available for trimming.',
+        'The source build for Linux is not yet published.',
+        'The source build for Linux has not yet been released.',
+        'The troubleshooting guide is not published yet.',
+        'The troubleshooting guide is unpublished.',
+        'The source build for Linux was published yesterday. The next Linux build is scheduled for next week.',
+        'The package is unavailable for Native AOT and the source build for Linux is not yet published.',
+        'The package is unavailable for Native AOT or the source build for Linux is not yet published.',
+        'For Native AOT, the package is unavailable (use the source checkout).',
+        'Publication is scheduled on Linux and is planned on Windows.'
     )) {
         $variant = "$copy`n`n$readme".Replace("`n", $ending)
-        Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $variant $install | Out-Null
-        Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $variant | Out-Null
+        try {
+            Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $variant $install | Out-Null
+            Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $variant | Out-Null
+        } catch {
+            throw "Expected acceptance for '$copy'. $_"
+        }
     }
     $conditionalExample = "~~~csharp`n#if NET8_0`nusing KeelMatrix.MarginRound;`n#endif`n~~~"
     Assert-Accepted $log ($readme.Replace($firstExample, $conditionalExample).Replace("`n", $ending))
@@ -421,6 +443,41 @@ foreach ($ending in @("`n", "`r`n")) {
         'Publication of the package is scheduled to begin next week.',
         'The package is not available from NuGet.org yet, but Native AOT support is planned.',
         'The package is unavailable at this time.',
+        'The package is unavailable for Native AOT and is not available from NuGet.',
+        'The package is not available for Native AOT and is not available from NuGet yet.',
+        'The package is unavailable for Native AOT but not available for installation.',
+        'The package is unavailable for Native AOT, and is not available from NuGet.',
+        'The package is unavailable for Native AOT, not available to install yet.',
+        'The package is unavailable for Native AOT or is not available from NuGet.',
+        'The package is unavailable for Native AOT and the package is not available from NuGet.',
+        'The package is not available from NuGet and is unavailable for Native AOT.',
+        'The package is not available from NuGet and the package is unavailable for Native AOT.',
+        'The package is unavailable for Native AOT. The package is not available from NuGet.',
+        "The package is unavailable for **Native AOT** and is not`navailable from [NuGet.org](https://www.nuget.org/) yet.",
+        'The package is available on NuGet but is not available to install yet.',
+        'The package is not available for Native AOT or from NuGet on any platform.',
+        'The package is not available for Native AOT or from NuGet.',
+        'The package is not available from NuGet or for Native AOT.',
+        'The package is not available for Native AOT or for installation.',
+        'The package is not available to install or for Native AOT.',
+        'The package is not available for Native AOT or until next week.',
+        'The package is not available until next week or for Native AOT.',
+        'The package is not available for Native AOT or on a new kind of runtime.',
+        'The package is not available (for Native AOT or from NuGet).',
+        'The package is not available (from NuGet or for Native AOT).',
+        'For Native AOT or from NuGet, the package is not available.',
+        'From NuGet or for Native AOT: the package is not available.',
+        'For Native AOT or from NuGet on any platform, the package is unavailable on Linux.',
+        'The package is not available for Native AOT or.',
+        'The package is unavailable for Native AOT (the package is unavailable on NuGet).',
+        'Publication is scheduled on Linux and is planned for next week.',
+        'The package is not yet published.',
+        'The package has not yet been released.',
+        'The package is not published yet.',
+        'Not yet published.',
+        'Release: Not yet published.',
+        'Unpublished.',
+        '![Current status](https://img.shields.io/badge/NuGet_release-Unpublished-yellow)',
         'KeelMatrix.MarginRound will be released after approval.',
         'Publication will follow approval.',
         '![Publication awaits approval](https://example.com/status-yellow.svg)',

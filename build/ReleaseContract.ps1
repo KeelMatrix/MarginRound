@@ -144,16 +144,32 @@ function Get-ReleaseNotes([string] $Version, [string] $Changelog) {
     return ($Changelog.Substring($start, $end - $start + 1) -replace '\r\n', "`n").Trim()
 }
 
+function Get-ReadmeStatusParts([string] $Sentence) {
+    $start = 0
+    $join = ''
+    $boundaries = '\([^()]*\)|(?<join>[—–:]|,\s*(?:(?:and|or|but|while)\b)?|' +
+        '\b(?:and|or|but|while|because|although|so(?! far\b))\b)'
+    foreach ($boundary in [regex]::Matches($Sentence, $boundaries, 'IgnoreCase')) {
+        if (-not $boundary.Groups['join'].Success) { continue }
+        $part = $Sentence.Substring($start, $boundary.Index - $start).Trim()
+        [pscustomobject]@{ Text = $part; Join = $join }
+        $join = $boundary.Value.Trim().TrimStart(',').Trim().ToLowerInvariant()
+        if (-not $join) { $join = ',' }
+        $start = $boundary.Index + $boundary.Length
+    }
+    [pscustomobject]@{ Text = $Sentence.Substring($start).Trim(); Join = $join }
+}
+
 function Test-UnfinishedReadmeStatus([string] $Text, [string] $PackageId) {
     $text = ($Text -replace '\s+', ' ' -replace '\u2019', "'").Trim()
-    $marker = '\b(?:unreleased|unpublished|pre[ -]?release|coming[ -]soon|under active development|work in progress|' +
+    $marker = '\b(?:unreleased|pre[ -]?release|coming[ -]soon|under active development|work in progress|' +
         'in anticipation of the first public release)\b'
     if ($text -match $marker) { return $true }
 
     $package = '\b(?:package|project|' + [regex]::Escape($PackageId) + '|' +
         [regex]::Escape($PackageId.Split('.')[-1]) + ')\b'
     $publication = "\b(?:release|publication)\b(?:\s+of\s+(?:(?:the|this|our|nuget)\s+)*$package)?"
-    $subject = "(?:$publication|$package)"
+    $subjectLead = '(?:(?:the|this|our|first|initial|public|nuget)\s+)*'
     $timeWord = '(?:still|currently|presently|yet|now)'
     $time = "(?:$timeWord\s+)*"
     $waiting = '(?:pending|await(?:s|ed|ing)?|waiting (?:for|on))'
@@ -163,23 +179,22 @@ function Test-UnfinishedReadmeStatus([string] $Text, [string] $PackageId) {
     $unpublished = "(?:has\s+${time}(?:yet to be|not\s+${time}been)|hasn't\s+${time}been)\s+"
     $publicationAction = '(?:published|released|shipped)'
     $negation = "(?:isn't\s+|is\s+${time}not\s+)$time"
-    $statusLabel = "(?:status|nuget(?: package)?|$publication(?: status)?)\s*:\s*"
-    $unavailable = "(?:${negation}available|is\s+${time}unavailable)"
-    $availability = "(?:$unavailable|${future}(?:(?:be|become) available|be made available)|${unpublished}made available)"
-    $plannedRelease = "(?:$package\s+${time}is\s+${time}$plans\s+for\s+(?:publication|release)\b|" +
-        "$publication\s+${time}is\s+${time}$plans\b(?:\s+to (?:begin|start)\b)?)"
-    $unfinishedStatus = @(
-        "^(?:$statusLabel)?$waiting\s+$approval"
-        "^${statusLabel}pending\b"
-        "$publication(?:\s+status)?[\s:=/-]+${time}(?:is\s+$time)?$waiting\b"
-        "$package\s+${time}(?:is\s+$time)?$waiting\s+$approval"
-        "$subject\s+${time}${future}(?:be\s+$publicationAction|ship)\b"
-        "$subject\s+${time}(?:$unpublished|$negation)$publicationAction\b"
-        '\bnot (?:yet )?(?:been )?(?:published|released)\b'
-        $plannedRelease
-        "$publication\s+${time}(?:will\s+(?:follow|require|wait for)|requires)\s+$approval"
-        "(?:$subject\s+${time}$availability|^(?:$statusLabel)?not yet available)\b"
-    ) -join '|'
+    $statusLabel = "(?:status|nuget(?: package)?|(?:nuget\s+)?$publication(?: status)?)\s*:\s*"
+    $bareNegative = "not\s+${time}(?:available|(?:been\s+)?$publicationAction)"
+    $unfinished = "(?:$bareNegative|(?:is\s+$time)?(?:unavailable|unpublished)|$negation(?:available|$publicationAction)|" +
+        "${unpublished}(?:made available|$publicationAction)|${future}(?:(?:be|become) available|be made available|be\s+$publicationAction|ship)|" +
+        "(?:is\s+$time)?$waiting\s+$approval|is\s+${time}$plans\s+for\s+(?:publication|release))"
+    $publicationOnly = "(?:(?:is\s+$time)?$waiting|is\s+${time}$plans(?:\s+to (?:begin|start))?|" +
+        "(?:will\s+(?:follow|require|wait for)|requires)\s+$approval)"
+    $finished = "(?:is\s+${time}available|(?:is|was|has\s+been)\s+${time}$publicationAction)"
+    $predicate = "(?:(?<unfinished>$unfinished)|$finished)\b"
+    $publicationPredicate = "(?:$predicate|(?<unfinished>$publicationOnly)\b)"
+    $explicitClaim = [regex]::new("\b$subjectLead(?:(?<publication>$publication)(?:\s+status)?\s+${time}$publicationPredicate|" +
+        "$package\s+${time}$predicate)", 'IgnoreCase')
+    $sharedClaim = [regex]::new("^${time}$predicate", 'IgnoreCase')
+    $sharedPublication = [regex]::new("^${time}$publicationPredicate", 'IgnoreCase')
+    $standalone = "^(?:$statusLabel)?${time}$unfinished\b|^${statusLabel}pending\b"
+    $separateStatus = "^(?:the|this|our|a|an)\s+(?:[\w.-]+\s+){1,8}${time}$predicate"
 
     $dotnetVersion = '\.net \d+(?:\.\d+)*'
     $platformOrFeature = '(?:native aot|trimming|single-file publishing|windows|linux|macos|android|ios|' +
@@ -190,34 +205,85 @@ function Test-UnfinishedReadmeStatus([string] $Text, [string] $PackageId) {
         "(?:(?:until|after|before|by|on|for)\s+)?$timePoint|" +
         "(?:until|after|before|by)\s+$dotnetVersion(?![\d.]|\s+(?:on|for|with)\b))"
     $neutral = "(?:$simpleTime|(?:on|from)\s+nuget(?:\.org)?|for installation|to install)"
-    $separator = '(?:,\s*|\s+)(?:(?:and|or)\s+)?'
-    $plainQualifiers = "(?:$neutral$separator)*$scope(?:$separator(?:$neutral|$scope))*"
-    $scopeGroup = "(?:$scope|\(\s*(?:$platformOrFeature(?: only)?|$plainQualifiers)\s*\))"
-    $neutralGroup = "(?:$neutral|\(\s*$neutral\s*\))"
-    $qualifiers = "(?:$neutralGroup$separator)*$scopeGroup(?:$separator(?:$neutralGroup|$scopeGroup))*"
-    $subjectLead = '(?:(?:the|this|our|first|initial|public|nuget)\s+)*'
-
-    # A short declarative timing clause can follow a limit. It cannot supply the limit.
+    $plainScoped = "(?:$neutral\s+)*$scope(?:\s+(?:$neutral|$scope))*"
+    $scopeGroup = "\(\s*(?:$platformOrFeature(?: only)?|$plainScoped(?:\s+or\s+$plainScoped)*)\s*\)"
+    $qualifier = "(?:(?<scope>$scope|$scopeGroup)|$neutral|\(\s*$neutral\s*\))"
+    # A completed timing event is a terminal qualifier. Its own platform cannot qualify the package.
     $timingEvent = "(?:until|after|before)\s+(?:[\w-]+\s+){1,4}" +
         "(?:(?:on|for)\s+$platformOrFeature\s+)?(?:completes?|finishes?|passes?|ships?|" +
         'is\s+(?:added|available|published|released))'
-    $leadingLimit = "^$qualifiers(?:\s+$timingEvent,|,?)\s+$subjectLead$"
-    $trailingLimit = "^\s*,?\s*$qualifiers(?:\s+$timingEvent)?\s*$"
-    # Only contiguous qualifiers can establish scope before a separate assertion or instruction.
-    $contiguousQualifiers = "(?:$neutralGroup\s+)*$scopeGroup(?:\s+(?:$neutralGroup|$scopeGroup))*"
-    $followingClause = '\s*[,—–:]|\s+(?:\(|(?:and|or|while|but|because|although|so(?! far\b))\b)'
-    $limitBeforeBoundary = "^\s+$contiguousQualifiers(?:\s+$timingEvent)?(?=$followingClause)"
-    $previousClause = '\s*[—–:]\s*|,?\s+(?:but|because|although|so(?! far\b))\s+|,\s+(?:and|or|while)\s+'
+    $qualifiers = [regex]::new("^(?:$qualifier(?:\s+$qualifier)*(?:\s+$timingEvent)?|$timingEvent)?$", 'IgnoreCase')
+    $aside = '(?:^|\s+)\((?<aside>(?:use|see|the|this|we)\b[^()]*)\)$'
+    $scopeJoin = @(',', 'and', 'or')
+    $predicateJoin = $scopeJoin + 'but'
+
     foreach ($sentence in $text -split '[.!?](?=\s|$)|;') {
         $sentence = $sentence.Trim()
-        foreach ($status in [regex]::Matches($sentence, $unfinishedStatus, 'IgnoreCase')) {
-            $lead = ($sentence.Substring(0, $status.Index) -split $previousClause)[-1]
-            if ($lead -match $leadingLimit) { continue }
+        if ($sentence -match $standalone) { return $true }
+        if (-not $explicitClaim.IsMatch($sentence)) { continue }
 
-            $tail = $sentence.Substring($status.Index + $status.Length)
-            if ($tail -match $trailingLimit -or $tail -match $limitBeforeBoundary) { continue }
-            return $true
+        $parts = @(Get-ReadmeStatusParts $sentence)
+        $active = $null
+        $lead = $null
+        for ($index = 0; $index -lt $parts.Count; $index++) {
+            $part = $parts[$index]
+            $claim = $explicitClaim.Match($part.Text)
+            $publicationSubject = $claim.Groups['publication'].Success
+            $continuation = if ($active -and $active.Publication) { $sharedPublication } else { $sharedClaim }
+            if (-not $claim.Success -and $active -and $part.Join -in $predicateJoin) {
+                $claim = $continuation.Match($part.Text)
+                $publicationSubject = $active.Publication
+            }
+
+            if ($claim.Success) {
+                if ($active -and $active.Unfinished -and (-not $active.Scoped -or $active.Ambiguous)) { return $true }
+                $prefix = $part.Text.Substring(0, $claim.Index).Trim()
+                $prefixMatch = $qualifiers.Match($prefix)
+                $attachedLead = -not $prefix -and $part.Join -in ',', ':' -and $lead
+                $leadingScope = $prefixMatch.Groups['scope'].Success -or
+                    ($attachedLead -and $lead.Scoped)
+                $tail = $part.Text.Substring($claim.Index + $claim.Length).Trim()
+                if ($tail -match $aside) {
+                    if (Test-UnfinishedReadmeStatus $Matches.aside $PackageId) { return $true }
+                    $tail = ($tail -replace $aside, '').Trim()
+                }
+                $suffix = $qualifiers.Match($tail)
+                $active = [pscustomobject]@{
+                    Publication = $publicationSubject
+                    Unfinished = $claim.Groups['unfinished'].Success
+                    Scoped = $leadingScope -or $suffix.Groups['scope'].Success
+                    Ambiguous = -not $suffix.Success -or ($attachedLead -and $lead.Ambiguous)
+                }
+                $lead = $null
+            } else {
+                $piece = $qualifiers.Match($part.Text)
+                $next = if ($index + 1 -lt $parts.Count) { $parts[$index + 1] }
+                # A fronted qualifier followed by a comma or colon can introduce a new clause.
+                $frontsNext = $active -and $piece.Groups['scope'].Success -and
+                    $part.Join -in ',', 'and' -and $next -and $next.Join -in ',', ':' -and
+                    -not $qualifiers.IsMatch($next.Text) -and -not $continuation.IsMatch($next.Text)
+                if ($part.Text -and $piece.Success -and $part.Join -in $scopeJoin -and ($active -or $lead) -and -not $frontsNext) {
+                    $branch = if ($active) { $active } else { $lead }
+                    if ($part.Join -eq 'or') {
+                        $branch.Ambiguous = $branch.Ambiguous -or -not $branch.Scoped
+                        $branch.Scoped = $false
+                    }
+                    $branch.Scoped = $branch.Scoped -or $piece.Groups['scope'].Success
+                    continue
+                }
+                $unresolvedAlternative = $part.Join -eq 'or' -and $part.Text -notmatch $separateStatus
+                if ($active -and $active.Unfinished -and ($unresolvedAlternative -or -not $active.Scoped -or $active.Ambiguous)) {
+                    return $true
+                }
+                $active = $null
+                $lead = if ($lead -and $unresolvedAlternative) {
+                    [pscustomobject]@{ Scoped = $false; Ambiguous = $true }
+                } elseif ($piece.Success -and $part.Text) {
+                    [pscustomobject]@{ Scoped = $piece.Groups['scope'].Success; Ambiguous = $false }
+                }
+            }
         }
+        if ($active -and $active.Unfinished -and (-not $active.Scoped -or $active.Ambiguous)) { return $true }
     }
     return $false
 }
@@ -282,7 +348,7 @@ function Get-ReadmeExamples(
             if ($leaf -isnot [Markdig.Syntax.CodeBlock]) {
                 if ($Finalized) {
                     if (Test-UnfinishedReadmeStatus $text $PackageId) {
-                        throw "Finalize the $Surface README before tagging. Remove pending release wording or attach the compatibility limit to the status statement."
+                        throw "Finalize the $Surface README before tagging. Remove pending release wording or clarify which compatibility limit applies to each status statement."
                     }
                     foreach ($node in Get-MarkdownInlines $leaf.Inline) {
                         if ($node -is [Markdig.Syntax.Inlines.LinkInline] -and $node.IsImage) {
