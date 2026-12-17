@@ -8,6 +8,19 @@ Round decimal tables while preserving caller-specified row and column totals.
 dotnet add package KeelMatrix.MarginRound --version 0.1.0
 ```
 
+## Package availability and compatibility
+
+| Package | Status | Scope |
+| --- | --- | --- |
+| KeelMatrix.MarginRound | Available | Published versions on NuGet.org |
+| KeelMatrix.MarginRound | Targets | net8.0 |
+| KeelMatrix.MarginRound | Targets | netstandard2.0 |
+| KeelMatrix.MarginRound | Supported | .NET 10 and .NET 11 on Windows x64 |
+| KeelMatrix.MarginRound | Supported | .NET 10 and .NET 11 on Linux glibc x64 |
+| KeelMatrix.MarginRound | Supported | .NET 10 and .NET 11 on macOS arm64 |
+| KeelMatrix.MarginRound | Outside the support matrix | Native AOT |
+| KeelMatrix.MarginRound | Outside the support matrix | Trimming |
+
 ## Round a table to cents
 
 Pass the input table and its target totals in the same units. Set `digits: 2` to round to cents.
@@ -68,6 +81,6 @@ This cell has 13 fractional places. Check the parameter named in the exception a
 
 Equal-cost solutions follow the `ordered-ssp-v1` tie policy. See the [tie compatibility rules](https://github.com/KeelMatrix/MarginRound#determinism-and-integration) when comparing results across versions.
 
-Keep the input arrays stable until the call returns. See the [supported runtimes and platforms](https://github.com/KeelMatrix/MarginRound#determinism-and-integration) before choosing a deployment target.
+Keep the input arrays stable until the call returns.
 
 MarginRound processes values in memory without telemetry. See the [privacy policy](https://github.com/KeelMatrix/MarginRound/blob/main/PRIVACY.md) and [private vulnerability reporting instructions](https://github.com/KeelMatrix/MarginRound/blob/main/SECURITY.md#reporting-a-vulnerability).

@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ReleaseContract.ps1')
 
 $project = Join-Path $PSScriptRoot '../src/KeelMatrix.MarginRound/KeelMatrix.MarginRound.csproj'
-$evaluation = dotnet msbuild $project -nologo -getProperty:PackageId,PackageVersion
+$evaluation = dotnet msbuild $project -nologo -getProperty:PackageId,PackageVersion,TargetFrameworks
 if ($LASTEXITCODE) { throw 'Could not evaluate the release package identity.' }
 $properties = ($evaluation | ConvertFrom-Json).Properties
 $packageId = $properties.PackageId
@@ -29,7 +29,7 @@ try {
 
     $changelog = Get-Content -LiteralPath "$root/CHANGELOG.md" -Raw
     $rootReadme = Get-Content -LiteralPath "$root/README.md" -Raw
-    $notes = Assert-ReleaseContract $Tag $packageId $version $changelog $rootReadme $packedReadme
+    $notes = Assert-ReleaseContract $Tag $packageId $version $changelog $rootReadme $packedReadme $properties.TargetFrameworks
     if ($metadata.icon -cne 'icon.png' -or $null -eq $archive.GetEntry('icon.png')) {
         throw 'A release requires the real package and a matching nuspec icon.'
     }

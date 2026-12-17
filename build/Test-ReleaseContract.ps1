@@ -1,10 +1,26 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ReleaseContract.ps1')
 
+$claimsSection = @'
+## Package availability and compatibility
+
+| Package | Status | Scope |
+| --- | --- | --- |
+| KeelMatrix.MarginRound | Available | Published versions on NuGet.org |
+| KeelMatrix.MarginRound | Targets | net8.0 |
+| KeelMatrix.MarginRound | Targets | netstandard2.0 |
+| KeelMatrix.MarginRound | Supported | .NET 10 and .NET 11 on Windows x64 |
+| KeelMatrix.MarginRound | Supported | .NET 10 and .NET 11 on Linux glibc x64 |
+| KeelMatrix.MarginRound | Supported | .NET 10 and .NET 11 on macOS arm64 |
+| KeelMatrix.MarginRound | Outside the support matrix | Native AOT |
+| KeelMatrix.MarginRound | Outside the support matrix | Trimming |
+'@
+$claimsSectionHeading = '## Package availability and compatibility'
+$trimmingRow = '| KeelMatrix.MarginRound | Outside the support matrix | Trimming |'
 $fence = [string][char]96 * 3
 $command = 'dotnet add package KeelMatrix.MarginRound --version 0.1.0'
 $firstExample = "${fence}csharp`nConsole.WriteLine(1);`n$fence"
-$readme = "## Install`n${fence}sh`n$command`n$fence`n`n## Usage`n`n$firstExample`n`n" +
+$readme = "$claimsSection`n`n## Install`n${fence}sh`n$command`n$fence`n`n## Usage`n`n$firstExample`n`n" +
     "$($firstExample.Replace('(1)', '(2)'))`n`n$($firstExample.Replace('(1)', '(3)'))"
 $heading = '## [0.1.0] - 2024-02-29'
 $capability = 'Rounds tables with fixed row and column totals.'
@@ -23,8 +39,12 @@ function Assert-Rejected([scriptblock] $Test, [string] $Reason, [string] $Case) 
     throw "Expected rejection for $Case."
 }
 
+function Assert-FixtureRelease($Tag, $PackageId, $Version, $Changelog, $RootReadme, $PackedReadme) {
+    Assert-ReleaseContract $Tag $PackageId $Version $Changelog $RootReadme $PackedReadme 'net8.0;netstandard2.0'
+}
+
 function Assert-Accepted([string] $Log, [string] $Readme) {
-    $actual = Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $Log $Readme $Readme
+    $actual = Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $Log $Readme $Readme
     if ($actual -cne $notes) { throw 'The valid release did not produce exactly its Added notes.' }
 }
 
@@ -33,81 +53,51 @@ foreach ($ending in @("`n", "`r`n")) {
     $install = $readme.Replace("`n", $ending)
     Assert-Accepted $log $install
 
-    # Each adjacent declaration keeps its own scope. A candidate separator only
-    # ends the package claim when the following subject has a complete predicate.
-    $scoped = 'The package is unavailable for Native AOT'
-    $sourceBuild = 'the source build ran on Linux'
-    $incompleteBuild = 'the build requirements for Linux'
-    $clauseCases = [ordered]@{
-        "$scoped and $sourceBuild." = $true
-        "$scoped and $incompleteBuild." = $false
-        "$scoped, $sourceBuild." = $true
-        "$scoped, $incompleteBuild." = $false
-        "${scoped}: $sourceBuild." = $true
-        "${scoped}: the build options for Linux." = $false
-        "$scoped — $sourceBuild." = $true
-        "$scoped — $incompleteBuild." = $false
-        "$scoped ($sourceBuild)." = $true
-        "$scoped ($incompleteBuild)." = $false
-        "$scoped — the source build runs on Linux." = $true
-        "$scoped, and the source build still works on Linux." = $true
-        "$scoped (the source build still works on Linux)." = $true
-        "$scoped — the source build still works on Linux." = $true
-        "$scoped and the source builds work on Linux." = $true
-        "$scoped and MarginRound works on Linux." = $true
-        "$scoped and publication of the source builds follows tomorrow." = $true
-        "$scoped and the source build depends on Linux." = $true
-        "$scoped and the source build depends on." = $false
-        "$scoped and the source build work for Linux." = $false
-        "$scoped and the source build works on." = $false
-        "$scoped — use the source checkout." = $true
-        "$scoped — use." = $false
-        "$scoped (see the build guide)." = $true
-        "$scoped (see)." = $false
-        "${scoped}: the Linux (x64) build doesn't run on Windows." = $true
-        "$scoped, and the Linux (x64) build still does not run on Windows." = $true
-        "$scoped (the Linux (x64) build does not run on Windows)." = $true
-        "$scoped and the build still doesn't." = $false
-        "$scoped and the build options are." = $false
-        "$scoped — still works on Linux." = $false
-        # Only explicit joins can carry a prefix across a colon or dash.
-        'On any platform: for Native AOT, the package is unavailable.' = $false
-        'For Native AOT: on any platform, the package is unavailable.' = $false
-        'For Native AOT: for trimming, the package is unavailable.' = $false
-        'For Native AOT: and, for trimming, the package is unavailable.' = $false
-        'For Native AOT — on any platform, the package is unavailable.' = $false
-        '(On any platform): for Native AOT, the package is unavailable.' = $false
-        'For Native AOT: (on any platform), the package is unavailable.' = $false
-        'For Native AOT: and for trimming, the package is unavailable.' = $true
-        'For Native AOT — or for trimming, the package is unavailable.' = $true
-        'From NuGet, for Native AOT until tomorrow: the package is unavailable.' = $true
-        # The limit before a coordinated declaration belongs to the package. A
-        # limit introducing a distinct declaration or instruction belongs there.
-        'The package is unavailable, for Native AOT, and the build completes tomorrow.' = $true
-        'The package is unavailable, for Native AOT, and the source build works on Linux.' = $true
-        'The package is unavailable, for Native AOT: and the build completes tomorrow.' = $true
-        'The package is unavailable, for Native AOT — and the build completes tomorrow.' = $true
-        'The package is unavailable, (for Native AOT), (the build completes tomorrow).' = $true
-        'The package is unavailable, and for trimming, the build completes tomorrow.' = $false
-        'For trimming, the build completes tomorrow, and the package is unavailable.' = $false
-        'The package is unavailable — for Native AOT, use the source checkout.' = $false
-        'For Native AOT, use the source checkout — the package is unavailable.' = $false
+    $claimsSectionCases = [ordered]@{
+        'missing section' = ''
+        'broad scope' = $claimsSection.Replace('Native AOT |', 'Any platform (e.g. Linux) and Native AOT |')
+        'unknown scope' = $claimsSection.Replace('Trimming |', 'Single-file publishing |')
+        'missing scope' = $claimsSection.Replace('Native AOT |', ' |')
+        'missing status' = $claimsSection.Replace('| Outside the support matrix | Native AOT', '| | Native AOT')
+        'missing package' = $claimsSection.Replace('| KeelMatrix.MarginRound | Targets | net8.0', '| | Targets | net8.0')
+        'conflicting status' = $claimsSection.Replace('| Outside the support matrix | Native AOT', '| Supported | Native AOT')
+        'missing row' = $claimsSection.Replace("$trimmingRow`n", '').Replace($trimmingRow, '')
+        'repeated row' = "$claimsSection`n$trimmingRow"
+        'wrong package' = $claimsSection.Replace('KeelMatrix.MarginRound', 'Example.Library')
+        'independent subject in a row' = $claimsSection.Replace('KeelMatrix.MarginRound | Targets', 'Source build | Targets')
+        'wrong feed' = $claimsSection.Replace('NuGet.org', 'the local build feed')
+        'wrong asset' = $claimsSection.Replace('net8.0', 'net9.0')
+        'wrong runtime' = $claimsSection.Replace('.NET 11', '.NET 8')
+        'wrong platform' = $claimsSection.Replace('Linux glibc x64', 'Linux musl x64')
+        'detached qualifier' = "$claimsSection`n`nOr for trimming: the source build works on Linux."
+        'prose after complete claims' = "$claimsSection`n`nThe package is unavailable for Native AOT, and the source build has been completed on Linux."
+        'hidden block after complete claims' = "$claimsSection`n`n<!-- extra material -->"
+        'extra cell' = $claimsSection.Replace('Native AOT |', 'Native AOT | Any platform |')
+        'missing cell' = $claimsSection.Replace('Native AOT |', '')
+        'hidden cell text' = $claimsSection.Replace('Native AOT |', 'Native AOT <!-- any platform --> |')
+        'marked-up field' = $claimsSection.Replace('Native AOT |', '**Native AOT** |')
+        'duplicated heading' = "$claimsSection`n`n$claimsSection"
+        'nested heading' = $claimsSection.Replace('## Package availability', '### Package availability')
+        'quoted section' = ($claimsSection -replace '(?m)^', '> ')
+        'hidden section' = "<!--`n$claimsSection`n-->"
+        'fenced section' = "~~~md`n$claimsSection`n~~~"
+        'formatted heading' = $claimsSection.Replace($claimsSectionHeading, '## **Package availability and compatibility**')
+        'Setext heading' = $claimsSection.Replace($claimsSectionHeading, "Package availability and compatibility`n-----------")
+        'pseudo heading with valid section' = "**Package availability and compatibility**`n`n$claimsSection"
+        'nested pseudo heading with valid section' = "> ### Package availability & compatibility`n`n$claimsSection"
+        'orphan declaration table' = "$claimsSection`n`n## Build notes`n`n$($claimsSection.Substring($claimsSection.IndexOf('|')))"
     }
-    foreach ($case in $clauseCases.GetEnumerator()) {
-        $variant = "$($case.Key)$ending$ending$install"
-        if ($case.Value) {
-            foreach ($notesFromReadmes in @(
-                (Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $variant $install),
-                (Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $variant)
-            )) {
-                if ($notesFromReadmes -cne $notes) { throw "Expected Added notes for '$($case.Key)'." }
-            }
-        } else {
-            $rewrite = 'README before tagging. Remove pending release wording or rewrite the status statement'
-            Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $variant $install } "Finalize the repository $rewrite" $case.Key
-            Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $variant } "Finalize the packed $rewrite" $case.Key
-        }
+    foreach ($case in $claimsSectionCases.GetEnumerator()) {
+        $bad = $install.Replace($claimsSection.Replace("`n", $ending), $case.Value.Replace("`n", $ending))
+        Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $bad $install } 'repository README package availability and compatibility' $case.Key
+        Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $bad } 'packed README package availability and compatibility' $case.Key
     }
+    $reordered = $claimsSection.Split("`n")
+    [array]::Reverse($reordered, 4, $reordered.Length - 4)
+    $reordered = ($reordered -join $ending).Replace(' | ', '  |  ')
+    Assert-Accepted $log ($install.Replace($claimsSection.Replace("`n", $ending), $reordered))
+    Assert-Accepted $log ($install.Replace($claimsSection.Replace("`n", $ending), '').TrimEnd() + "$ending$ending" + $claimsSection.Replace("`n", $ending))
+
     $unrelated = "## Unreleased changes`n`n### v0.1.1 (Planned)`n`n- Draft a separate improvement for 0.1.1 and 0.1.10."
     Assert-Accepted $log.Replace('## [Unreleased]', $unrelated.Replace("`n", $ending)).Replace('2024-02-29', $today) $install
     $commentExample = "~~~csharp`n// ## Install`nusing System;`n~~~"
@@ -119,14 +109,14 @@ foreach ($ending in @("`n", "`r`n")) {
     Assert-Accepted $log $install.Replace($fence + 'sh', $fence)
     $wrappedNotes = $notes.Replace('row and column', "row and`n  **column**")
     $wrappedLog = $log.Replace($notes.Replace("`n", $ending), $wrappedNotes.Replace("`n", $ending))
-    $actual = Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $wrappedLog $install $install
+    $actual = Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $wrappedLog $install $install
     if ($actual -cne $wrappedNotes) { throw 'The valid soft wrap did not preserve the source notes.' }
 
     $href = 'https://example.com/bounds'
     $definition = "[bounds]: $href"
     $linkedNotes = "$notes`n- Read the [input`n  bounds]($href)."
     $linkedLog = $changelog.Replace($notes, "$linkedNotes`n`n$definition").Replace("`n", $ending)
-    $actual = Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $linkedLog $install $install
+    $actual = Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $linkedLog $install $install
     $expectedHref = 'href="' + $href + '"'
     if ($actual -cne $linkedNotes -or -not (ConvertFrom-Markdown -InputObject $actual).Html.Contains($expectedHref)) {
         throw 'The inline link must keep its destination in the extracted notes.'
@@ -135,18 +125,18 @@ foreach ($ending in @("`n", "`r`n")) {
         $referenceLog = "$changelog`n- Read the $link."
         foreach ($source in @("$referenceLog`n`n$definition", $referenceLog.Replace('## [Unreleased]', "## [Unreleased]`n`n$definition"))) {
             $referenceLogWithEnding = $source.Replace("`n", $ending)
-            Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $referenceLogWithEnding $install $install } 'self-contained' $link
+            Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $referenceLogWithEnding $install $install } 'self-contained' $link
         }
     }
     foreach ($link in @('[input bounds](README.md#bounds)', '[input bounds](#bounds)', "![input bounds]($href)")) {
         $nonPortable = "$changelog`n- Read the $link.".Replace("`n", $ending)
-        Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $nonPortable $install $install } 'self-contained' $link
+        Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $nonPortable $install $install } 'self-contained' $link
     }
     $linkedHeading = ($changelog.Replace('### Added', '### [Added][bounds]') + "`n`n$definition").Replace("`n", $ending)
-    Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $linkedHeading $install $install } 'one Added section' 'reference link in the Added heading'
+    Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $linkedHeading $install $install } 'one Added section' 'reference link in the Added heading'
 
     foreach ($tag in @('v0.1.1', 'v00.1.0', 'v0.1.0-rc.1')) {
-        Assert-Rejected { Assert-ReleaseContract $tag 'KeelMatrix.MarginRound' '0.1.0' $log $install $install } 'match the package version' $tag
+        Assert-Rejected { Assert-FixtureRelease $tag 'KeelMatrix.MarginRound' '0.1.0' $log $install $install } 'match the package version' $tag
     }
 
     $changelogCases = @(
@@ -179,7 +169,7 @@ foreach ($ending in @("`n", "`r`n")) {
     )
     foreach ($case in $changelogCases) {
         $badLog = "# Changelog`n`n$($case.Header)`n`n$($case.Body)".Replace("`n", $ending)
-        Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } $case.Reason $case.Name
+        Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } $case.Reason $case.Name
     }
     foreach ($copy in @('TBD', 'Draft entry', 'Placeholder', 'Unreleased', 'Package not yet published',
         'Coming soon', 'None', 'N/A', 'Insert release notes here', 'Release pending publication',
@@ -192,7 +182,7 @@ foreach ($ending in @("`n", "`r`n")) {
         'The package will ship after approval', "The package will`n  **ship** next week",
         'No release date has been set', "No`n  **date** has been set", 'This version must still be approved')) {
         $badLog = $log.Replace($capability, "$copy.".Replace("`n", $ending))
-        Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'draft and placeholder wording' $copy
+        Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'draft and placeholder wording' $copy
     }
     $transitions = @(
         @{ Marker = 'now'; Copy = 'The solver now accepts negative cells.' }
@@ -216,7 +206,7 @@ foreach ($ending in @("`n", "`r`n")) {
         $pattern = [regex]::new([regex]::Escape($case.Marker), 'IgnoreCase')
         foreach ($copy in @($case.Copy, $pattern.Replace($case.Copy, ('**' + $case.Marker + '**')), $pattern.Replace($case.Copy, $wrapped))) {
             $badLog = $log.Replace($capability, $copy)
-            Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'pre-release remediation history' $copy
+            Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'pre-release remediation history' $copy
         }
     }
     foreach ($reference in @('0.1.0', '[0.1.0]', 'v0.1.0', '**0.1.0**', '`v0.1.0`', '[v**0.1.0**]', 'v0.1.0-rc.1')) {
@@ -224,146 +214,41 @@ foreach ($ending in @("`n", "`r`n")) {
             foreach ($copy in @("### $reference (Planned)", "> ### $reference", "- $reference",
                 "- Release $reference will be`n  published after approval.", "$reference is pending`npublication.")) {
                 $badLog = $log.Replace('## [Unreleased]', "$section`n`n$copy".Replace("`n", $ending))
-                Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'target version must occur only' $copy
+                Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'target version must occur only' $copy
             }
         }
         $badLog = $log + "$ending- Release: $reference"
-        Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'target version must occur only' $reference
+        Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'target version must occur only' $reference
     }
     $badLog = $log.Replace('## [Unreleased]', '# Unreleased changes')
-    Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'target version must occur only' 'release heading within a level-one Unreleased section'
+    Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $badLog $install $install } 'target version must occur only' 'release heading within a level-one Unreleased section'
 
     $wrongVersion = $command.Replace('0.1.0', '0.1.9')
     $wrongId = $command.Replace('KeelMatrix.MarginRound', 'KeelMatrix.Other')
     $setextHistory = "## Install`n`n**History**`n-----------`n`n~~~sh`n$command`n~~~"
     $stable = '![stable](https://img.shields.io/badge/release-stable-green)'
-    $compatibility = 'The package is available on NuGet.org and the build is awaiting approval. ' +
-        'The package is not yet available on unsupported platforms. ' +
-        'The package is not currently available for Native AOT. ' +
-        'The package is currently not available from NuGet for Native AOT. ' +
-        "The package still isn't available to install on unsupported platforms. " +
-        'Publication of the package succeeded. The next build is pending. ' +
-        'If tie behavior changes in a future release, the changelog will describe the compatibility impact.'
     $stableQuery = '[![Current status](https://img.shields.io/static/v1?message=Stable&label=Release&color=green)](https://example.com)'
     $buildBadge = '![Build](https://img.shields.io/static/v1?label=Build&message=Pending&color=yellow)'
-    Assert-Accepted $log ("$stable $stableQuery $buildBadge`n`n$compatibility`n`n$readme".Replace("`n", $ending))
-    foreach ($copy in @(
-        'On unsupported platforms, the package is not available from NuGet yet.',
-        'For Native AOT until .NET 11, the package is unavailable.',
-        'For Native AOT until runtime support is added, the package is unavailable.',
-        'Until next week for Native AOT, the package is unavailable.',
-        "(When using **Native AOT**), the package isn't available until next week.",
-        'The build passed — on Linux, the package is unavailable until tomorrow.',
-        'The build passed, and on Linux, the package is unavailable until tomorrow.',
-        'Publication of the package is scheduled to begin on Linux next week.',
-        'The package is not yet published on unsupported platforms.',
-        'The package is not available for Native AOT until the build on Linux completes.',
-        'The package is unavailable for Native AOT (until the Linux build finishes).',
-        'The package is unavailable on Linux — use the source checkout.',
-        'The package is unavailable on Linux (use the source checkout).',
-        'The package is unavailable (for Native AOT): use the source checkout.',
-        'The package is unavailable on Linux, and on Windows the package is unavailable until tomorrow.',
-        'The package is not available until .NET 11 when using Native AOT.',
-        "The package is not available until .NET 11`nwhen using **Native AOT**.",
-        'The package is not available for Native AOT until .NET 11.',
-        'The package is not available until .NET 11 (for Native AOT).',
-        'The package is not available until .NET 11 (Native AOT only).',
-        'The package is not available until next week on unsupported platforms.',
-        'The package is not available from NuGet, for Native AOT until runtime support is added.',
-        'The package is not available from NuGet and for installation on unsupported platforms.',
-        'For Native AOT: the package is not available from NuGet yet.',
-        'For Native AOT, after next week, the package is unavailable.',
-        'For Native AOT or for trimming, the package is unavailable.',
-        'The package is not available for Native AOT or for trimming.',
-        'The package is not available (for Native AOT or for trimming).',
-        'The package is unavailable for Native AOT and is not available on unsupported platforms.',
-        "The package is unavailable for **Native AOT**,`nbut not available on Linux.",
-        'The package is unavailable for Native AOT. The package is not available on Windows.',
-        'The package is unavailable for Native AOT but the package is not available for trimming.',
-        'The source build for Linux is not yet published.',
-        'The source build for Linux has not yet been released.',
-        'The source build for .NET 8 is not published yet.',
-        'The source build for .NET 11 has not yet been released.',
-        'The `.NET 8` source build has not yet been released.',
-        'The .NET 11 source build of the package has not yet been released.',
-        'The source build for `.NET 11` of the package has not yet been released.',
-        'The source build for Linux (x64) is not published yet.',
-        'The source build for Windows and Linux has not yet been released.',
-        'The Windows and Linux (x64) source build is not published yet.',
-        'Publication of the source build for Windows and Linux (x64) is pending.',
-        'The source build for .NET 11 of KeelMatrix.MarginRound was published yesterday.',
-        'The source build with the NuGet package is not published yet.',
+    Assert-Accepted $log ("$stable $stableQuery $buildBadge`n`n$readme".Replace("`n", $ending))
+
+    foreach ($buildNote in @(
+        'The Linux (e.g. Ubuntu) source build is not published yet.',
+        'The Linux (for example, Ubuntu) source build is not published yet.',
+        'The source build has completed on Linux.',
+        'The source build has been completed on Linux.',
+        'The source build (Linux x64) was successfully compiled.',
+        'The .NET 11 build still does not run on the local host.',
+        "The Linux (x64) build doesn't run on Windows.",
+        'Use the source checkout to run the Linux build.',
         'Publication of the troubleshooting guide about the NuGet package is pending.',
-        'The troubleshooting guide is not published yet.',
-        'The troubleshooting guide is unpublished.',
-        'The source build for Linux was published yesterday. The next Linux build is scheduled for next week.',
-        'The package is unavailable for Native AOT and the source build for Linux is not yet published.',
-        'The package is unavailable for Native AOT or the source build for Linux is not yet published.',
-        'For Native AOT, the package is unavailable (use the source checkout).',
-        'Publication is scheduled on Linux and is planned on Windows.',
-        'The package is unavailable for Native AOT: the troubleshooting guide is not yet published.',
-        'The package is unavailable for Native AOT — the source build of the package has not yet been released.',
-        'The package is unavailable for Native AOT - the source build for .NET 11 has not yet been released.',
-        'The package is available — on Linux, the package is unavailable.',
-        'The package is unavailable for Native AOT - on Linux, the package is unavailable.',
-        'The package is unavailable for Native AOT: on Linux, the package is unavailable.',
-        'The package is unavailable for Native AOT — on Linux, use the source checkout.',
-        'The package is unavailable for Native AOT (the source build for Linux (x64) has not yet been released).',
-        'The package is unavailable for Native AOT, and publication of the guide for KeelMatrix.MarginRound is pending.',
-        'The package is unavailable for Native AOT — the package is unavailable on Windows.',
-        'The package is unavailable for Native AOT: use the source checkout.',
-        'The package is unavailable for Native AOT — and for trimming.',
-        'The package is unavailable for Native AOT: or for trimming.',
-        'The package is unavailable for Native AOT - and the source build is not published yet.',
-        'The package is unavailable for Native AOT: and use the source checkout.',
-        'The package is unavailable for Native AOT, and the source build works on Linux.',
-        'The package is unavailable for Native AOT and the build completes tomorrow.',
-        'The package is unavailable for Native AOT - a separate build completes tomorrow.',
-        'The package is unavailable for Native AOT: the build completes tomorrow.',
-        'The package is unavailable for Native AOT (the build completes tomorrow).',
-        'The package is unavailable for Native AOT — (the build completes tomorrow).',
-        'The package is unavailable for Native AOT: and (use the source checkout).',
-        'The package is unavailable for Native AOT — the Linux (x64) build works on Windows.',
-        'The package is unavailable for Native AOT, and the build for Linux works on Windows.',
-        'The package is unavailable for Native AOT, and the build for Linux fails.',
-        'The package is unavailable for Native AOT: the build for the package completed yesterday.',
-        'The package is unavailable for Native AOT: the build for the package fails.',
-        'The package is unavailable for Native AOT (the build will finish tomorrow).',
-        'The Linux (x64) source build for MarginRound has not yet been released.',
-        'The Linux (x64) source build for MarginRound is not published yet.',
-        'The source build (x64) for Linux is not published yet.',
-        'The `.NET 11` (arm64) source build of the package is not published yet.',
-        'The source build for .NET 11 (arm64) is not published yet.',
-        'Publication of the Linux (x64) source build for the NuGet package is pending.',
-        'Publication of the Windows and .NET 11 (arm64) guide for MarginRound is pending.',
-        'The package is unavailable for Native AOT (the Linux (x64) source build is not published yet).',
-        'The package is unavailable for Native AOT and for trimming.',
-        'The package is unavailable for Native AOT, for trimming.',
-        'The package is unavailable (for Native AOT and for trimming).',
-        'For Native AOT and for trimming: the package is unavailable.',
-        'For Native AOT, for trimming, the package is unavailable.',
-        'For Native AOT: the package is unavailable, and for trimming, the package is not available from NuGet.',
-        'The package is unavailable for Native AOT, and on NuGet, and after next week.',
-        'The troubleshooting guide for KeelMatrix.MarginRound is not published yet.',
-        'The troubleshooting guide for MarginRound is not published yet.',
-        'The source build of the package has not yet been released.',
-        'A separate Linux source build of the package is not yet published.',
-        'The troubleshooting guide publication is pending.',
-        'Publication of the troubleshooting guide for the package is pending.',
-        'The source build of the package was published yesterday.',
-        'The troubleshooting guide for the package was not published yesterday.',
-        'The package is available, and the source build of the package is not yet published.',
-        'The package is available (the troubleshooting guide for KeelMatrix.MarginRound is not published yet).',
-        'The source build of the package is not yet published, but the package is unavailable on Linux.'
+        'The build on Linux is scheduled to begin next week.',
+        'If tie behavior changes in a future release, the changelog will describe the compatibility impact.'
     )) {
-        $variant = "$copy`n`n$readme".Replace("`n", $ending)
-        try {
-            Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $variant $install | Out-Null
-            Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $variant | Out-Null
-        } catch {
-            throw "Expected acceptance for '$copy'. $_"
-        }
+        $variant = "$install$ending$ending## Build notes$ending$ending$buildNote"
+        Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $variant $install | Out-Null
+        Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $variant | Out-Null
     }
+
     $conditionalExample = "~~~csharp`n#if NET8_0`nusing KeelMatrix.MarginRound;`n#endif`n~~~"
     Assert-Accepted $log ($readme.Replace($firstExample, $conditionalExample).Replace("`n", $ending))
     $importedSource = "  using System; // Required for Console`n`tusing KeelMatrix.MarginRound;`nConsole.WriteLine(1);"
@@ -389,8 +274,8 @@ foreach ($ending in @("`n", "`r`n")) {
         "Run this example.`n`n  ${fence}csharp`n  Console.WriteLine(1);`n$fence"
     )) {
         $variant = $readme.Replace($firstExample, $replacement).Replace("`n", $ending)
-        Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $variant | Out-Null
-        Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $variant $install | Out-Null
+        Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $variant | Out-Null
+        Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $variant $install | Out-Null
         foreach ($examples in @(
             ,@(Get-MatchingReadmeExamples $variant $readme 'KeelMatrix.MarginRound' '0.1.0')
             ,@(Get-MatchingReadmeExamples $readme $variant 'KeelMatrix.MarginRound' '0.1.0')
@@ -415,7 +300,7 @@ foreach ($ending in @("`n", "`r`n")) {
         @{ Name = 'conflicting packages'; Text = $readme.Replace($command, "$wrongId`n$command") }
         @{ Name = 'conflicting noun-first form'; Text = $readme.Replace($command, "$command`ndotnet package add KeelMatrix.MarginRound") }
         @{ Name = 'duplicate Install'; Text = "$readme`n`nInstall`n-------`n$wrongVersion" }
-        @{ Name = 'fenced heading only'; Text = "~~~~md`n$readme`n~~~~" }
+        @{ Name = 'fenced heading only'; Text = "~~~~md`n$($readme.Replace($claimsSection, ''))`n~~~~" }
         @{ Name = 'hidden command'; Text = "## Install`n<!--`n$command`n-->" }
         @{ Name = 'hidden heading'; Text = $readme.Replace('## Install', '<!-- ## Install -->') }
         @{ Name = 'HTML heading'; Text = $readme.Replace('## Install', '<h2>Install</h2>') }
@@ -468,13 +353,17 @@ foreach ($ending in @("`n", "`r`n")) {
         @{ Name = 'new H1 ends Install'; Text = "## Install`n`n# History`n$command" }
     )
     foreach ($case in $readmeCases) {
-        $bad = $case.Text.Replace("`n", $ending)
-        Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $bad $install } 'repository README' $case.Name
-        Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $bad } 'packed README' $case.Name
+        $bad = $case.Text
+        if (-not $bad.Contains($claimsSection)) {
+            $bad = "$claimsSection`n`n$bad"
+        }
+        $bad = $bad.Replace("`n", $ending)
+        Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $bad $install } 'repository README' $case.Name
+        Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $bad } 'packed README' $case.Name
     }
     $differentCode = $install.Replace('Console.WriteLine(1);', 'Console.WriteLine(4);')
-    Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $differentCode $install } 'example 1 differs' 'different repository code'
-    Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $differentCode } 'example 1 differs' 'different packed code'
+    Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $differentCode $install } 'example 1 differs' 'different repository code'
+    Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $differentCode } 'example 1 differs' 'different packed code'
     Assert-Rejected { Get-MatchingReadmeExamples $install $differentCode 'KeelMatrix.MarginRound' '0.1.0' } 'example 1 differs' 'different consumer code'
 
     foreach ($version in @('', '0.1.0', '0.1.9')) {
@@ -494,8 +383,8 @@ foreach ($ending in @("`n", "`r`n")) {
             )) {
                 $bad = $install + $invalid.Replace("`n", $ending)
                 $diagnostic = if ($invalid.Contains("${fence}csharp")) { 'omit package declarations' } else { 'install commands in supported fences' }
-                Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $bad $install } "repository README*$diagnostic" $declaration
-                Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $bad } "packed README*$diagnostic" $declaration
+                Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $bad $install } "repository README*$diagnostic" $declaration
+                Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $bad } "packed README*$diagnostic" $declaration
             }
         }
     }
@@ -507,8 +396,8 @@ foreach ($ending in @("`n", "`r`n")) {
     Get-MatchingReadmeExamples $development.Replace("`n", $ending) $install 'KeelMatrix.MarginRound' '0.1.0' | Out-Null
     foreach ($marker in @(
         $warning,
-        'This project is currently under active development.',
         'The NuGet package is not available at this time.',
+        'Publication of the package is scheduled to begin on Linux next week.',
         "> [!IMPORTANT]`n> Installation instructions are provided **in anticipation**`n> of the first public release.",
         'Installation instructions are provided in anticipation of the first public release.',
         "> [!IMPORTANT]`n> This project is currently under active development and has not yet been released.",
@@ -533,170 +422,7 @@ foreach ($ending in @("`n", "`r`n")) {
         'The NuGet package has yet to be published.',
         "> [!IMPORTANT]`n> The NuGet package has **yet to be**`n> published.",
         "MarginRound hasn't yet been released.",
-        "The NuGet package isn’t available yet.",
-        "The NuGet package isn’t **currently** available on NuGet.",
-        "> [!IMPORTANT]`n> The NuGet package isn’t **currently**`n> available from NuGet.",
-        "The NuGet package isn’t **currently** available from NuGet.org.",
-        "The package still isn't available on NuGet.",
-        'MarginRound is currently not available on NuGet.',
-        'The NuGet package is **currently not** available for installation.',
-        'The NuGet package is not currently available for installation.',
-        "The package isn't available on NuGet yet.",
-        'The package is not yet available on NuGet.',
-        "The package isn't available to install yet.",
-        "The package isn't yet available on NuGet.",
-        'KeelMatrix.MarginRound is unavailable.',
-        'The package is not available (yet).',
-        'The package is not available (from NuGet.org).',
-        'The package is not available from NuGet or for installation.',
-        "The package is **not available** from [NuGet.org](https://www.nuget.org/)`nand for installation.",
-        'The package is not available, so use the source checkout.',
-        'The package is not available, so use the source checkout for Native AOT.',
-        'The package is not available, use the source checkout for Native AOT.',
-        'The package is not available and the sample for Native AOT is ready.',
-        'The package is not available. For Native AOT, use the source checkout.',
-        'The package is unavailable, and for Native AOT use the source checkout.',
-        'The package is unavailable (for Native AOT, use the source checkout).',
-        'The package is unavailable, for Native AOT use the source checkout.',
-        "The package is not available from [NuGet.org](https://www.nuget.org/), and`non **unsupported platforms** use the source checkout.",
-        'The package is not available on NuGet — use the source checkout for Native AOT.',
-        'The package is not available on NuGet: use the source checkout for Native AOT.',
-        'The package is not available yet — the source example runs on Linux.',
-        'The package is unavailable; for Native AOT use the source checkout.',
-        'The package is unavailable, for Native AOT, use the source checkout.',
-        'The package is unavailable, for Native AOT: use the source checkout.',
-        'The package is unavailable, for Native AOT after next week use the source checkout.',
-        'The package is unavailable (for Native AOT after updating use the source checkout).',
-        'The package is not available on NuGet until we publish a build for Linux.',
-        'The package is not available on NuGet until the build on Linux completes.',
-        'Publication of the package is scheduled to begin after the test build for Linux passes.',
-        'The package is unavailable until .NET 11 ships on Linux.',
-        'The package is unavailable until .NET 11 on Linux.',
-        'The package is unavailable until .NET 11 on Linux finishes testing.',
-        'The package is unavailable until the build finishes (for Native AOT).',
-        'For Native AOT, use the source checkout, and the package is unavailable.',
-        'For Native AOT, the package is unavailable, and the package is unavailable from NuGet.',
-        'The package is not available until tomorrow (the source example runs on Linux).',
-        'The package is not available until tomorrow.',
-        "The NuGet package isn’t currently available on NuGet (yet).",
-        'The package is currently unavailable at the moment.',
-        'The package is not available from NuGet, at present.',
-        'The package is scheduled for publication next week.',
-        'The package is currently planned for release next week.',
-        'Publication of the package is scheduled to begin next week.',
-        'The package is not available from NuGet.org yet, but Native AOT support is planned.',
         'The package is unavailable at this time.',
-        'The package is unavailable for Native AOT and is not available from NuGet.',
-        'The package is not available for Native AOT and is not available from NuGet yet.',
-        'The package is unavailable for Native AOT but not available for installation.',
-        'The package is unavailable for Native AOT, and is not available from NuGet.',
-        'The package is unavailable for Native AOT, not available to install yet.',
-        'The package is unavailable for Native AOT or is not available from NuGet.',
-        'The package is unavailable for Native AOT and the package is not available from NuGet.',
-        'The package is not available from NuGet and is unavailable for Native AOT.',
-        'The package is not available from NuGet and the package is unavailable for Native AOT.',
-        'The package is unavailable for Native AOT. The package is not available from NuGet.',
-        "The package is unavailable for **Native AOT** and is not`navailable from [NuGet.org](https://www.nuget.org/) yet.",
-        'The package is available on NuGet but is not available to install yet.',
-        'The package is not available for Native AOT or from NuGet on any platform.',
-        'The package is not available for Native AOT or from NuGet.',
-        'The package is not available from NuGet or for Native AOT.',
-        'The package is not available for Native AOT or for installation.',
-        'The package is not available to install or for Native AOT.',
-        'The package is not available for Native AOT or until next week.',
-        'The package is not available until next week or for Native AOT.',
-        'The package is not available for Native AOT or on a new kind of runtime.',
-        'The package is not available (for Native AOT or from NuGet).',
-        'The package is not available (from NuGet or for Native AOT).',
-        'For Native AOT or from NuGet, the package is not available.',
-        'From NuGet or for Native AOT: the package is not available.',
-        'For Native AOT or from NuGet on any platform, the package is unavailable on Linux.',
-        'The package is not available for Native AOT or.',
-        'The package is unavailable for Native AOT: not available from NuGet yet.',
-        'The package is unavailable for Native AOT — not yet published.',
-        'The package is unavailable for Native AOT—but not available from NuGet yet.',
-        "The package is unavailable for **Native AOT** and, in fact,`nis not available from [NuGet](https://www.nuget.org/) yet.",
-        'The package is unavailable for Native AOT but it is not available from NuGet yet.',
-        'The package is available: it has not yet been released.',
-        'The package is unavailable for Native AOT (not available to install).',
-        'The package is unavailable from NuGet — the package is unavailable for Native AOT.',
-        'The package is unavailable for Native AOT: the package is unavailable on any platform.',
-        'The package is unavailable for Native AOT and on any platform.',
-        'The package is unavailable for Native AOT and also on any platform.',
-        'The package is unavailable for Native AOT and yet on any platform.',
-        "The package is unavailable for Native AOT,`n **also** on any platform.",
-        'The package is unavailable for Native AOT, and, for trimming, and on any platform.',
-        'The package is unavailable for Native AOT and.',
-        'The package is unavailable for Native AOT, and , for trimming.',
-        'The package is unavailable for Native AOT, and some other possibility.',
-        'The package is unavailable for Native AOT: on any platform.',
-        'The package is unavailable for Native AOT - on any platform.',
-        'The package is unavailable for Native AOT: soon.',
-        'The package is unavailable for Native AOT — from NuGet.',
-        'The package is unavailable for Native AOT — and also on any platform.',
-        'The package is unavailable for Native AOT - and also on any platform.',
-        'The package is unavailable for Native AOT: and also on any platform.',
-        'The package is unavailable for Native AOT — and yet on any platform.',
-        'The package is unavailable for Native AOT — also on any platform.',
-        'The package is unavailable for Native AOT: (also on any platform).',
-        'The package is unavailable for Native AOT — and.',
-        'The package is unavailable for Native AOT: or.',
-        'The package is unavailable for Native AOT — or from NuGet.',
-        'The package is unavailable for Native AOT: and, until tomorrow.',
-        'The package is unavailable on any platform — and for Native AOT.',
-        'On any platform and also for Native AOT: the package is unavailable.',
-        'On any platform — for Native AOT: the package is unavailable.',
-        'The package is unavailable for Native AOT — and, (the build completes tomorrow).',
-        'The Linux (x64) NuGet package for the source build is not published yet.',
-        'The NuGet package for the Linux (x64) source build is not published yet.',
-        'Publication of the .NET 11 (arm64) NuGet package for the guide is pending.',
-        'The Linux (x64) source build is not published yet — the package is unavailable.',
-        'The package is unavailable on NuGet (the Linux (x64) source build is not published yet).',
-        'The package is unavailable, and the source build works on Linux.',
-        'The build works on Linux, and the package is unavailable.',
-        'The package is unavailable, for Native AOT, the build completes tomorrow.',
-        'The package is unavailable for Native AOT: a separate build.',
-        'The package is unavailable for Native AOT, and the build for Linux.',
-        'The package is unavailable for Native AOT and the build on any platform.',
-        'The package is unavailable for Native AOT, and the build for the NuGet package.',
-        'The package is unavailable for Native AOT — and the Linux (x64) build tomorrow.',
-        'The package is unavailable for Native AOT: an example of this bug.',
-        'The package is unavailable for Native AOT: the guide for desktop apps.',
-        'The package is unavailable for Native AOT and the build for larger projects.',
-        'The package is unavailable for Native AOT and the source build is.',
-        'The package is unavailable for Native AOT (the build this week).',
-        'The package is unavailable for Native AOT (and also on any platform).',
-        'The package is unavailable — on Linux, use the source checkout.',
-        'The package is unavailable (for Native AOT and also on any platform).',
-        'The package is unavailable for Native AOT, on any platform.',
-        'The package is unavailable for Native AOT and ( on any platform ).',
-        'The package is unavailable for Native AOT or, for now.',
-        'The package is unavailable for Native AOT, for trimming, on any platform.',
-        'The package is unavailable on any platform and for Native AOT.',
-        'The package is unavailable (for Native AOT and on any platform).',
-        'The package is unavailable (until the build on Linux finishes).',
-        'For Native AOT, on any platform: the package is unavailable.',
-        'On any platform, for Native AOT, the package is unavailable.',
-        'On any platform and for Native AOT: the package is unavailable.',
-        'For Native AOT and on any platform: the package is unavailable.',
-        'On any platform or for Native AOT: the package is unavailable.',
-        'For Native AOT or on any platform: the package is unavailable.',
-        'For Native AOT or from NuGet, the package is unavailable on Linux.',
-        'For Native AOT, and , for trimming, the package is unavailable.',
-        'On all platforms, **also** for Native AOT: the package is unavailable.',
-        'The NuGet package for the Linux source build is not published yet.',
-        'The MarginRound package for the getting-started guide is not available from NuGet yet.',
-        'The publication of the NuGet package for the Linux source build is pending.',
-        'The NuGet package with the Linux source build is not published yet.',
-        'The publication of the NuGet package from the Linux source build is pending.',
-        'Release of the package for Windows and Linux (x64) is pending.',
-        'The package for the guide is unavailable - the source build for .NET 11 has not yet been released.',
-        'The source build for .NET 11 has not yet been released - the package for the guide is unavailable.',
-        'The publication of the package is pending.',
-        'The troubleshooting guide for MarginRound is not published yet, and the package is unavailable.',
-        'The package is unavailable (the source build of the package has not yet been released).',
-        'The package is unavailable for Native AOT (the package is unavailable on NuGet).',
-        'Publication is scheduled on Linux and is planned for next week.',
         'The package is not yet published.',
         'The package has not yet been released.',
         'The package is not published yet.',
@@ -723,12 +449,12 @@ foreach ($ending in @("`n", "`r`n")) {
         '## Installation (Coming Soon)', "**Installation (Coming Soon)**`n-------------------"
     )) {
         $bad = $marker.Replace("`n", $ending) + $ending + $ending + $install
-        Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $bad $install } 'Finalize the repository README' $marker
-        Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $bad } 'Finalize the packed README' $marker
+        Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $bad $install } 'Finalize the repository README' $marker
+        Assert-Rejected { Assert-FixtureRelease 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $bad } 'Finalize the packed README' $marker
     }
 }
 
 $otherReadme = $readme.Replace('KeelMatrix.MarginRound', 'Example.Library').Replace('0.1.0', '1.2.3')
 $otherLog = $changelog.Replace('0.1.0', '1.2.3')
-$null = Assert-ReleaseContract 'v1.2.3' 'Example.Library' '1.2.3' $otherLog $otherReadme $otherReadme
+$null = Assert-FixtureRelease 'v1.2.3' 'Example.Library' '1.2.3' $otherLog $otherReadme $otherReadme
 Write-Host 'Release contract fixtures passed for the changelog and both README surfaces with LF and CRLF.'
