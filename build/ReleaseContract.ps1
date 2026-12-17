@@ -147,7 +147,6 @@ function Get-ReleaseNotes([string] $Version, [string] $Changelog) {
 function Test-UnfinishedReadmeStatus([string] $Text, [string] $PackageId) {
     $text = ($Text -replace '\s+', ' ' -replace '\u2019', "'").Trim()
     $marker = '\b(?:unreleased|unpublished|pre[ -]?release|coming[ -]soon|under active development|work in progress|' +
-        'not (?:yet )?(?:been )?(?:published|released)|' +
         'in anticipation of the first public release)\b'
     if ($text -match $marker) { return $true }
 
@@ -163,41 +162,62 @@ function Test-UnfinishedReadmeStatus([string] $Text, [string] $PackageId) {
     $future = "(?:will|is\s+${time}$plans\s+to)\s+(?:only\s+)?"
     $unpublished = "(?:has\s+${time}(?:yet to be|not\s+${time}been)|hasn't\s+${time}been)\s+"
     $publicationAction = '(?:published|released|shipped)'
+    $negation = "(?:isn't\s+|is\s+${time}not\s+)$time"
     $statusLabel = "(?:status|nuget(?: package)?|$publication(?: status)?)\s*:\s*"
-    $unavailable = "(?:(?:isn't\s+|is\s+${time}not\s+)${time}available|is\s+${time}unavailable)"
+    $unavailable = "(?:${negation}available|is\s+${time}unavailable)"
     $availability = "(?:$unavailable|${future}(?:(?:be|become) available|be made available)|${unpublished}made available)"
     $plannedRelease = "(?:$package\s+${time}is\s+${time}$plans\s+for\s+(?:publication|release)\b|" +
-        "$publication\s+${time}is\s+${time}$plans(?:\s+(?:for|on|to (?:begin|start))\b|$))"
-    $platformOrFeature = '(?:native aot|trimming|single-file publishing|windows|linux|macos|android|ios|' +
-        '\.net(?: framework| standard)?(?: \d+(?:\.\d+)*)?|(?:un)?supported (?:platforms?|runtimes?|frameworks?))'
-    $limit = "\b(?:on|for|with|when (?:using|targeting))\s+$platformOrFeature\b|\($platformOrFeature(?: only)?\)"
+        "$publication\s+${time}is\s+${time}$plans\b(?:\s+to (?:begin|start)\b)?)"
     $unfinishedStatus = @(
         "^(?:$statusLabel)?$waiting\s+$approval"
         "^${statusLabel}pending\b"
         "$publication(?:\s+status)?[\s:=/-]+${time}(?:is\s+$time)?$waiting\b"
         "$package\s+${time}(?:is\s+$time)?$waiting\s+$approval"
         "$subject\s+${time}${future}(?:be\s+$publicationAction|ship)\b"
-        "$subject\s+${time}$unpublished$publicationAction\b"
+        "$subject\s+${time}(?:$unpublished|$negation)$publicationAction\b"
+        '\bnot (?:yet )?(?:been )?(?:published|released)\b'
         $plannedRelease
         "$publication\s+${time}(?:will\s+(?:follow|require|wait for)|requires)\s+$approval"
         "(?:$subject\s+${time}$availability|^(?:$statusLabel)?not yet available)\b"
     ) -join '|'
 
-    # Separate assertions and instructions while keeping coordinated qualifiers with their predicate.
-    $qualifierStart = "(?:at|on|from|for|to|with|using|when|until|after|before|by|" +
-        "$timeWord|later|soon|temporarily|tomorrow|next)\b"
-    $coordinator = '(?:and|or|while)'
-    $boundary = "[.!?](?=\s|$)|;|,?\s+(?:but|because|although|so(?! far\b))\s+|" +
-        "(?:,?\s+$coordinator\s+|,\s*)(?!\s|\(|$qualifierStart|$coordinator\b)"
-    $parentheticalAside = "\(\s*(?!\s|$qualifierStart|$platformOrFeature(?: only)?\s*\))[^()]*\)"
-    foreach ($part in $text -split $boundary) {
-        $clause = $part.Trim()
-        $status = [regex]::Match($clause, $unfinishedStatus, 'IgnoreCase')
-        if (-not $status.Success) { continue }
+    $dotnetVersion = '\.net \d+(?:\.\d+)*'
+    $platformOrFeature = '(?:native aot|trimming|single-file publishing|windows|linux|macos|android|ios|' +
+        "\.net(?: framework| standard)?(?: \d+(?:\.\d+)*)?|(?:un)?supported (?:platforms?|runtimes?|frameworks?))"
+    $scope = "(?:on|for|with|when (?:using|targeting))\s+$platformOrFeature(?: only)?"
+    $timePoint = '(?:today|tomorrow|next (?:week|month|year)|\d{4}-\d{2}-\d{2})'
+    $simpleTime = "(?:$timeWord|later|soon|temporarily|at (?:present|the moment|this time)|" +
+        "(?:(?:until|after|before|by|on|for)\s+)?$timePoint|" +
+        "(?:until|after|before|by)\s+$dotnetVersion(?![\d.]|\s+(?:on|for|with)\b))"
+    $neutral = "(?:$simpleTime|(?:on|from)\s+nuget(?:\.org)?|for installation|to install)"
+    $separator = '(?:,\s*|\s+)(?:(?:and|or)\s+)?'
+    $plainQualifiers = "(?:$neutral$separator)*$scope(?:$separator(?:$neutral|$scope))*"
+    $scopeGroup = "(?:$scope|\(\s*(?:$platformOrFeature(?: only)?|$plainQualifiers)\s*\))"
+    $neutralGroup = "(?:$neutral|\(\s*$neutral\s*\))"
+    $qualifiers = "(?:$neutralGroup$separator)*$scopeGroup(?:$separator(?:$neutralGroup|$scopeGroup))*"
+    $subjectLead = '(?:(?:the|this|our|first|initial|public|nuget)\s+)*'
 
-        # Look for an attached limit across the whole qualifier, including after timing.
-        $qualifier = $clause.Substring($status.Index + $status.Length) -replace $parentheticalAside, ' '
-        if ($qualifier -notmatch $limit) { return $true }
+    # A short declarative timing clause can follow a limit. It cannot supply the limit.
+    $timingEvent = "(?:until|after|before)\s+(?:[\w-]+\s+){1,4}" +
+        "(?:(?:on|for)\s+$platformOrFeature\s+)?(?:completes?|finishes?|passes?|ships?|" +
+        'is\s+(?:added|available|published|released))'
+    $leadingLimit = "^$qualifiers(?:\s+$timingEvent,|,?)\s+$subjectLead$"
+    $trailingLimit = "^\s*,?\s*$qualifiers(?:\s+$timingEvent)?\s*$"
+    # Only contiguous qualifiers can establish scope before a separate assertion or instruction.
+    $contiguousQualifiers = "(?:$neutralGroup\s+)*$scopeGroup(?:\s+(?:$neutralGroup|$scopeGroup))*"
+    $followingClause = '\s*[,—–:]|\s+(?:\(|(?:and|or|while|but|because|although|so(?! far\b))\b)'
+    $limitBeforeBoundary = "^\s+$contiguousQualifiers(?:\s+$timingEvent)?(?=$followingClause)"
+    $previousClause = '\s*[—–:]\s*|,?\s+(?:but|because|although|so(?! far\b))\s+|,\s+(?:and|or|while)\s+'
+    foreach ($sentence in $text -split '[.!?](?=\s|$)|;') {
+        $sentence = $sentence.Trim()
+        foreach ($status in [regex]::Matches($sentence, $unfinishedStatus, 'IgnoreCase')) {
+            $lead = ($sentence.Substring(0, $status.Index) -split $previousClause)[-1]
+            if ($lead -match $leadingLimit) { continue }
+
+            $tail = $sentence.Substring($status.Index + $status.Length)
+            if ($tail -match $trailingLimit -or $tail -match $limitBeforeBoundary) { continue }
+            return $true
+        }
     }
     return $false
 }
@@ -262,7 +282,7 @@ function Get-ReadmeExamples(
             if ($leaf -isnot [Markdig.Syntax.CodeBlock]) {
                 if ($Finalized) {
                     if (Test-UnfinishedReadmeStatus $text $PackageId) {
-                        throw "Finalize the $Surface README before tagging."
+                        throw "Finalize the $Surface README before tagging. Remove pending release wording or attach the compatibility limit to the status statement."
                     }
                     foreach ($node in Get-MarkdownInlines $leaf.Inline) {
                         if ($node -is [Markdig.Syntax.Inlines.LinkInline] -and $node.IsImage) {
