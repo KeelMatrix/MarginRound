@@ -17,6 +17,30 @@ $claimsSection = @'
 '@
 $claimsSectionHeading = '## Package availability and compatibility'
 $trimmingRow = '| KeelMatrix.MarginRound | Outside the support matrix | Trimming |'
+$conflictingDeclaration = @'
+| Package | Status | Scope | Evidence |
+| --- | --- | --- | --- |
+| KeelMatrix.MarginRound | Supported | Native AOT | Build log |
+'@
+$reorderedDeclaration = @'
+| Scope | Package | Status |
+| --- | --- | --- |
+| Native AOT | KeelMatrix.MarginRound | Supported |
+'@
+$reorderedWithEvidence = @'
+| **Scope** | Evidence | Package | Status |
+| --- | --- | --- | --- |
+| Native AOT | Support matrix | KeelMatrix.MarginRound | Outside the support matrix |
+'@
+$buildTable = @'
+| Build | Status | Scope |
+| --- | --- | --- |
+| Source build | Complete | Linux |
+
+| Status | What to check |
+| --- | --- |
+| UnequalGrandTotals | Compare the two target sums. |
+'@
 $fence = [string][char]96 * 3
 $command = 'dotnet add package KeelMatrix.MarginRound --version 0.1.0'
 $firstExample = "${fence}csharp`nConsole.WriteLine(1);`n$fence"
@@ -86,6 +110,12 @@ foreach ($ending in @("`n", "`r`n")) {
         'pseudo heading with valid section' = "**Package availability and compatibility**`n`n$claimsSection"
         'nested pseudo heading with valid section' = "> ### Package availability & compatibility`n`n$claimsSection"
         'orphan declaration table' = "$claimsSection`n`n## Build notes`n`n$($claimsSection.Substring($claimsSection.IndexOf('|')))"
+        'competing declaration with an evidence column' = "$claimsSection`n`n## Build notes`n`n$conflictingDeclaration"
+        'competing declaration with reordered fields' = "$claimsSection`n`n## Build notes`n`n$reorderedDeclaration"
+        'competing declaration with reordered fields and inserted evidence' = "$claimsSection`n`n## Build notes`n`n$reorderedWithEvidence"
+        'second declaration inside the section' = "$claimsSection`n`n$conflictingDeclaration"
+        'sole declaration with an extra field' = "$claimsSectionHeading`n`n$conflictingDeclaration"
+        'sole declaration with reordered fields' = $claimsSection -replace '(?m)^\| ([^|]+) \| ([^|]+) \| ([^|]+) \|$', '| $3 | $1 | $2 |'
     }
     foreach ($case in $claimsSectionCases.GetEnumerator()) {
         $bad = $install.Replace($claimsSection.Replace("`n", $ending), $case.Value.Replace("`n", $ending))
@@ -97,6 +127,12 @@ foreach ($ending in @("`n", "`r`n")) {
     $reordered = ($reordered -join $ending).Replace(' | ', '  |  ')
     Assert-Accepted $log ($install.Replace($claimsSection.Replace("`n", $ending), $reordered))
     Assert-Accepted $log ($install.Replace($claimsSection.Replace("`n", $ending), '').TrimEnd() + "$ending$ending" + $claimsSection.Replace("`n", $ending))
+    Assert-Accepted $log ("$readme`n`n## Build notes`n`n$buildTable".Replace("`n", $ending))
+    # The compatibility scan ignores fenced illustrations. The separate example
+    # rules still restrict the types of fences permitted in a release README.
+    $illustrated = "$readme`n`n## Build notes`n`n~~~md`n$conflictingDeclaration`n~~~".Replace("`n", $ending)
+    $markdown = [Markdig.Markdown]::Parse($illustrated, $readmeMarkdownPipeline)
+    Assert-ReadmePackageClaims $markdown $illustrated 'README with a fenced illustration' 'KeelMatrix.MarginRound' 'net8.0;netstandard2.0'
 
     $unrelated = "## Unreleased changes`n`n### v0.1.1 (Planned)`n`n- Draft a separate improvement for 0.1.1 and 0.1.10."
     Assert-Accepted $log.Replace('## [Unreleased]', $unrelated.Replace("`n", $ending)).Replace('2024-02-29', $today) $install

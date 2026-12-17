@@ -21,6 +21,10 @@ dotnet add package KeelMatrix.MarginRound --version 0.1.0
 | KeelMatrix.MarginRound | Outside the support matrix | Native AOT |
 | KeelMatrix.MarginRound | Outside the support matrix | Trimming |
 
+## Runtime support
+
+MarginRound supports execution only on the runtime and platform combinations marked Supported above. NuGet can select the `net8.0` or `netstandard2.0` asset for projects that run outside those combinations, including on unlisted .NET versions or Linux musl.
+
 ## Round a table to cents
 
 Pass the input table and its target totals in the same units. Set `digits: 2` to round to cents.

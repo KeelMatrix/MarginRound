@@ -190,10 +190,10 @@ function Assert-ReadmePackageClaims($Markdown, [string] $Readme, [string] $Docum
         }
 
         $row = $leaf.Parent.Parent
-        if ($row -is [Markdig.Extensions.Tables.TableRow] -and $row.IsHeader -and $row.Count -eq 3 -and
+        if ($row -is [Markdig.Extensions.Tables.TableRow] -and $row.IsHeader -and
             [object]::ReferenceEquals($row[0], $leaf.Parent)) {
             $headers = foreach ($cell in $row) { Get-VisibleText $cell[0].Inline $Document }
-            if (($headers -join '|') -eq 'Package|Status|Scope') {
+            if ('Package' -in $headers -and 'Status' -in $headers -and 'Scope' -in $headers) {
                 [void] $declarationTables.Add($row.Parent)
             }
         }
