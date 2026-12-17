@@ -32,6 +32,82 @@ foreach ($ending in @("`n", "`r`n")) {
     $log = $changelog.Replace("`n", $ending)
     $install = $readme.Replace("`n", $ending)
     Assert-Accepted $log $install
+
+    # Each adjacent declaration keeps its own scope. A candidate separator only
+    # ends the package claim when the following subject has a complete predicate.
+    $scoped = 'The package is unavailable for Native AOT'
+    $sourceBuild = 'the source build ran on Linux'
+    $incompleteBuild = 'the build requirements for Linux'
+    $clauseCases = [ordered]@{
+        "$scoped and $sourceBuild." = $true
+        "$scoped and $incompleteBuild." = $false
+        "$scoped, $sourceBuild." = $true
+        "$scoped, $incompleteBuild." = $false
+        "${scoped}: $sourceBuild." = $true
+        "${scoped}: the build options for Linux." = $false
+        "$scoped — $sourceBuild." = $true
+        "$scoped — $incompleteBuild." = $false
+        "$scoped ($sourceBuild)." = $true
+        "$scoped ($incompleteBuild)." = $false
+        "$scoped — the source build runs on Linux." = $true
+        "$scoped, and the source build still works on Linux." = $true
+        "$scoped (the source build still works on Linux)." = $true
+        "$scoped — the source build still works on Linux." = $true
+        "$scoped and the source builds work on Linux." = $true
+        "$scoped and MarginRound works on Linux." = $true
+        "$scoped and publication of the source builds follows tomorrow." = $true
+        "$scoped and the source build depends on Linux." = $true
+        "$scoped and the source build depends on." = $false
+        "$scoped and the source build work for Linux." = $false
+        "$scoped and the source build works on." = $false
+        "$scoped — use the source checkout." = $true
+        "$scoped — use." = $false
+        "$scoped (see the build guide)." = $true
+        "$scoped (see)." = $false
+        "${scoped}: the Linux (x64) build doesn't run on Windows." = $true
+        "$scoped, and the Linux (x64) build still does not run on Windows." = $true
+        "$scoped (the Linux (x64) build does not run on Windows)." = $true
+        "$scoped and the build still doesn't." = $false
+        "$scoped and the build options are." = $false
+        "$scoped — still works on Linux." = $false
+        # Only explicit joins can carry a prefix across a colon or dash.
+        'On any platform: for Native AOT, the package is unavailable.' = $false
+        'For Native AOT: on any platform, the package is unavailable.' = $false
+        'For Native AOT: for trimming, the package is unavailable.' = $false
+        'For Native AOT: and, for trimming, the package is unavailable.' = $false
+        'For Native AOT — on any platform, the package is unavailable.' = $false
+        '(On any platform): for Native AOT, the package is unavailable.' = $false
+        'For Native AOT: (on any platform), the package is unavailable.' = $false
+        'For Native AOT: and for trimming, the package is unavailable.' = $true
+        'For Native AOT — or for trimming, the package is unavailable.' = $true
+        'From NuGet, for Native AOT until tomorrow: the package is unavailable.' = $true
+        # The limit before a coordinated declaration belongs to the package. A
+        # limit introducing a distinct declaration or instruction belongs there.
+        'The package is unavailable, for Native AOT, and the build completes tomorrow.' = $true
+        'The package is unavailable, for Native AOT, and the source build works on Linux.' = $true
+        'The package is unavailable, for Native AOT: and the build completes tomorrow.' = $true
+        'The package is unavailable, for Native AOT — and the build completes tomorrow.' = $true
+        'The package is unavailable, (for Native AOT), (the build completes tomorrow).' = $true
+        'The package is unavailable, and for trimming, the build completes tomorrow.' = $false
+        'For trimming, the build completes tomorrow, and the package is unavailable.' = $false
+        'The package is unavailable — for Native AOT, use the source checkout.' = $false
+        'For Native AOT, use the source checkout — the package is unavailable.' = $false
+    }
+    foreach ($case in $clauseCases.GetEnumerator()) {
+        $variant = "$($case.Key)$ending$ending$install"
+        if ($case.Value) {
+            foreach ($notesFromReadmes in @(
+                (Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $variant $install),
+                (Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $variant)
+            )) {
+                if ($notesFromReadmes -cne $notes) { throw "Expected Added notes for '$($case.Key)'." }
+            }
+        } else {
+            $rewrite = 'README before tagging. Remove pending release wording or rewrite the status statement'
+            Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $variant $install } "Finalize the repository $rewrite" $case.Key
+            Assert-Rejected { Assert-ReleaseContract 'v0.1.0' 'KeelMatrix.MarginRound' '0.1.0' $log $install $variant } "Finalize the packed $rewrite" $case.Key
+        }
+    }
     $unrelated = "## Unreleased changes`n`n### v0.1.1 (Planned)`n`n- Draft a separate improvement for 0.1.1 and 0.1.10."
     Assert-Accepted $log.Replace('## [Unreleased]', $unrelated.Replace("`n", $ending)).Replace('2024-02-29', $today) $install
     $commentExample = "~~~csharp`n// ## Install`nusing System;`n~~~"

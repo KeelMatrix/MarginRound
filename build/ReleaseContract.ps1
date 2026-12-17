@@ -154,7 +154,7 @@ function Get-ReadmeStatusParts([string] $Sentence, [string] $Parenthesis, [strin
     foreach ($boundary in [regex]::Matches($Sentence, $boundaries, 'IgnoreCase')) {
         if (-not ($boundary.Groups['separator'].Success -or $boundary.Groups['conjunction'].Success)) { continue }
         [pscustomobject]@{
-            Text = $Sentence.Substring($start, $boundary.Index - $start).Trim()
+            Text = $Sentence.Substring($start, $boundary.Index - $start)
             Separator = $separator
             Conjunction = $conjunction
         }
@@ -163,7 +163,7 @@ function Get-ReadmeStatusParts([string] $Sentence, [string] $Parenthesis, [strin
         $start = $boundary.Index + $boundary.Length
     }
     [pscustomobject]@{
-        Text = $Sentence.Substring($start).Trim()
+        Text = $Sentence.Substring($start)
         Separator = $separator
         Conjunction = $conjunction
     }
@@ -209,18 +209,19 @@ function Test-UnfinishedReadmeStatus([string] $Text, [string] $PackageId) {
     $platformAnnotation = "\s+$parenthesis"
     $platformName = "$platformOrFeature(?:$platformAnnotation)?"
     $platformList = "(?<![\w.])$platformName(?:\s+(?:and|or)\s+$platformName)+(?![\w.])"
-    $distinct = 'guide|documentation|docs?|build|job|sample|example|checkout'
+    $pluralSubject = 'guides|docs|builds|jobs|samples|examples|checkouts'
+    $distinct = "guide|documentation|doc|build|job|sample|example|checkout|$pluralSubject"
     $modifierIntro = '(?:for|of|on|in|with|from|about|by|to)'
     # Identify the head before consuming modifiers. A publication wrapper keeps the head of its object.
     $technicalName = "(?:$platformList|$platformName)(?![\w.])"
     $headLead = "(?:(?:$technicalName|(?!(?:$modifierIntro|and|or)\b)$word)\s+)*"
-    $head = "$headLead(?:$package|(?<distinct>$distinct))"
+    $head = "$headLead(?:$package|(?<distinct>(?<plural>$pluralSubject)|$distinct))"
     $modifierWord = "(?:$technicalName|$parenthesis|(?!(?:and|or)\b)$word)"
     $namedModifier = "(?:$technicalName|$headLead(?:$package|$distinct)(?:$platformAnnotation)?)"
-    $modifier = "(?:\s+$modifierIntro\s+(?:$namedModifier|(?<openModifier>$modifierWord(?:\s+$modifierWord)*)))?"
+    $modifier = "(?:\s+$modifierIntro\s+(?:$namedModifier|$modifierWord(?:\s+$modifierWord)*))?"
     $publicationHead = '(?:release|publication)(?: status)?'
-    $subject = "(?:(?:$subjectLead(?:release|publication)\s+of\s+)?$head(?:$platformAnnotation)?" +
-        "(?:(?:'s)?\s+$publicationHead)?$modifier|$subjectLead$publicationHead)"
+    $subject = "(?:(?:$subjectLead(?<publicationHead>release|publication)\s+of\s+)?$head(?:$platformAnnotation)?" +
+        "(?:(?:'s)?\s+(?<publicationHead>$publicationHead))?$modifier|$subjectLead$publicationHead)"
     $subjectPattern = [regex]::new("^(?:(?<scope>$scope)\s+)?$subject$", 'IgnoreCase')
     $timePoint = '(?:today|tomorrow|next (?:week|month|year)|\d{4}-\d{2}-\d{2})'
     $simpleTime = "(?:$timeWord|later|soon|temporarily|at (?:present|the moment|this time)|" +
@@ -236,17 +237,31 @@ function Test-UnfinishedReadmeStatus([string] $Text, [string] $PackageId) {
         'is\s+(?:added|available|published|released))'
     $qualifier = "(?:(?<scope>$scope|$scopeGroup)|$neutral|\(\s*(?:$neutral|$timingEvent)\s*\))"
     $qualifiers = [regex]::new("^(?:$qualifier(?:\s+$qualifier)*(?:\s+$timingEvent)?|$timingEvent)?$", 'IgnoreCase')
-    $instruction = "^(?:$scope\s*,?\s+)?(?:use|see)\b"
+    $dangling = "(?:$modifierIntro|until|after|before|when|using|targeting|that)"
+    $completeTail = "(?!(?:.*\s)?$dangling$)\S.*"
+    $instruction = "^(?:$scope\s*,?\s+)?(?:use|see)\s+(?!(?:$modifierIntro|$simpleTime)\b)$completeTail$"
     $qualifierStart = "^(?:\(\s*)?(?:$scopeIntro|from|until|after|before|by|any|all|every|both)\b"
-    # A noun phrase alone cannot end the preceding assertion. Recognize ordinary
-    # inflected predicates and auxiliary phrases without listing lexical verbs.
-    $auxiliary = '(?:am|is|are|was|were|has|have|had|does|do|did|will|would|can|could|may|might|must|should)'
-    $nonPredicate = "$modifierIntro|$distinct|$package|$platformOrFeature|$timePoint|$auxiliary|" +
-        'platforms?|runtimes?|frameworks?|status|the|this|our|a|an|and|or|but|when|until|after|before|only'
-    # After an open-ended modifier, a final inflected word could still be a noun.
-    $inflected = "(?!(?:$nonPredicate)\b)[a-z]+(?:s|ed)\b(?(openModifier)\s+.+|(?:\s+.+)?)"
-    $separateClause = "^(?:(?=(?:the|this|our|a|an)\s)$subject\s+(?:$inflected|$auxiliary\s+.+)|" +
-        "(?:we|you)\s+(?:$auxiliary\s+.+|(?!(?:$nonPredicate)\b)[a-z]+(?:'[a-z]+)?\b(?:\s+.+)?))$"
+    # Recognize explicit build activity and auxiliary predicates. A plural noun
+    # such as "requirements" can have the same ending as a finite verb.
+    $activity = '(?:run|work|pass|fail|complete|finish|succeed|start|stop|compile|build|ship|follow|depend(?=\s+on\s+\S))'
+    $presentActivity = '(?:(?:run|work|fail|complete|succeed|start|stop|compile|build|ship|follow)s|' +
+        '(?:pass|finish)es|depends(?=\s+on\s+\S))'
+    $pastActivity = '(?:(?:work|pass|fail|finish|succeed|start|stopp|shipp|follow)ed|completed|compiled|built|' +
+        'depended(?=\s+on\s+\S))'
+    $adverb = "(?:$timeWord|only|already|always|never|also|just|[a-z]+ly)"
+    $adverbs = "(?:$adverb\s+)*"
+    $copula = "(?:am|is|are|was|were)(?:n't)?"
+    $auxiliary = "(?:does|do|did|will|would|can|could|may|might|must|should)(?:n't)?|won't|can't"
+    $progress = '(?:(?:runn|stopp|shipp|build|work|pass|fail|finish|succeed|start|complet|compil)ing)'
+    $state = "(?:$progress|ready|successful|complete|finished|pending|in progress|(?:on|for|with)\s+$platformOrFeature)"
+    $auxiliaryPredicate = "(?:(?:$auxiliary)\s+(?:not\s+)?$adverbs(?:$activity|be\s+$state)|" +
+        "$copula\s+(?:not\s+)?$adverbs$state|(?:has|have|had)(?:n't)?\s+(?:not\s+)?$adverbs" +
+        "(?:run|$pastActivity|been\s+$state))"
+    $declaration = "(?:$subject|(?<plural>we|you))\s+$adverbs" +
+        "(?:(?(plural)(?(publicationHead)$presentActivity|$activity)|$presentActivity)|ran|$pastActivity|$auxiliaryPredicate)" +
+        "\b(?:\s+$completeTail)?"
+    $separateClause = "^$declaration$"
+    $parentheticalDeclaration = "^(?:$scope\s*,\s*)?$declaration$"
 
     foreach ($sentence in $text -split '[.!?](?=\s|$)|;') {
         $sentence = $sentence.Trim()
@@ -259,16 +274,18 @@ function Test-UnfinishedReadmeStatus([string] $Text, [string] $PackageId) {
         foreach ($part in Get-ReadmeStatusParts $sentence $parenthesis $platformList) {
             $clause = $part.Text
             $separateParenthesis = $false
-            foreach ($parenthetical in [regex]::Matches($clause, $parenthesis)) {
+            $parentheticals = [regex]::Matches($clause, $parenthesis)
+            for ($annotation = $parentheticals.Count - 1; $annotation -ge 0; $annotation--) {
+                $parenthetical = $parentheticals[$annotation]
                 $inner = $parenthetical.Value.Substring(1, $parenthetical.Length - 2).Trim()
                 if ($qualifiers.IsMatch($parenthetical.Value)) { continue }
                 if ($status.IsMatch($inner)) {
                     if (Test-UnfinishedReadmeStatus $inner $PackageId) { return $true }
-                } elseif ($inner -notmatch $instruction -and $inner -notmatch $separateClause) {
+                } elseif ($inner -notmatch $instruction -and $inner -notmatch $parentheticalDeclaration) {
                     continue
                 }
                 $separateParenthesis = $true
-                $clause = $clause.Replace($parenthetical.Value, ' ')
+                $clause = $clause.Remove($parenthetical.Index, $parenthetical.Length).Insert($parenthetical.Index, ' ')
             }
             $clause = ($clause -replace '\s+', ' ').Trim()
             $piece = $qualifiers.Match($clause)
@@ -276,6 +293,7 @@ function Test-UnfinishedReadmeStatus([string] $Text, [string] $PackageId) {
             $explicit = if ($claim.Success) {
                 $subjectPattern.Match($clause.Substring(0, $claim.Index).Trim())
             }
+            $newClause = $explicit.Success -or $clause -match $instruction -or $clause -match $separateClause
             $parts.Add([pscustomobject]@{
                 Text = $clause
                 Separator = $part.Separator
@@ -283,8 +301,8 @@ function Test-UnfinishedReadmeStatus([string] $Text, [string] $PackageId) {
                 Qualifier = $piece
                 Claim = $claim
                 Subject = $explicit
-                Separate = $explicit.Success -or $clause -match $instruction -or $clause -match $separateClause -or
-                    (-not $clause -and $separateParenthesis)
+                CanHaveLeadingQualifier = $newClause
+                Separate = $newClause -or (-not $clause -and $separateParenthesis)
                 ScopeJoin = $part.Conjunction -in @('and', 'or') -or
                     ($part.Separator -eq ',' -and -not $part.Conjunction)
                 SharedPredicate = $part.Separator -in @('', ',') -and
@@ -301,9 +319,10 @@ function Test-UnfinishedReadmeStatus([string] $Text, [string] $PackageId) {
             $claim = $part.Claim
             $explicit = $part.Subject
             $next = if ($index + 1 -lt $parts.Count) { $parts[$index + 1] }
-            # A qualifier before a new assertion or instruction belongs to that clause.
+            # A new clause introduced by its own conjunction or parentheses
+            # starts there. A preceding limit cannot cross that boundary.
             $frontsNext = $active -and $piece.Groups['scope'].Success -and
-                $next.Separator -in ',', ':' -and $next.Separate
+                $next.Separator -in ',', ':' -and -not $next.Conjunction -and $next.CanHaveLeadingQualifier
             if ($clause -and $piece.Success -and $part.ScopeJoin -and ($active -or $lead) -and -not $frontsNext) {
                 $branch = if ($active) { $active } else { $lead }
                 if ($part.Conjunction -eq 'or') {
@@ -341,8 +360,10 @@ function Test-UnfinishedReadmeStatus([string] $Text, [string] $PackageId) {
                 if (($unfinishedClaim -and -not $subjectKind) -or (-not $suffix.Success -and $status.IsMatch($tail))) {
                     return $true
                 }
-                $attachedLead = $explicit.Success -and $part.Separator -in ',', ':' -and $lead
-                $ambiguousLead = $attachedLead -and ($lead.Ambiguous -or ($lead.HasAlternative -and -not $lead.Scoped))
+                $attachedLead = $explicit.Success -and $lead
+                $ambiguousLead = $attachedLead -and
+                    ($part.Separator -notin ',', ':' -or $part.Conjunction -or $lead.Ambiguous -or
+                        ($lead.HasAlternative -and -not $lead.Scoped))
                 $active = [pscustomobject]@{
                     Subject = $subjectKind
                     Unfinished = $unfinishedClaim -and $subjectKind -ne 'distinct'
@@ -354,7 +375,7 @@ function Test-UnfinishedReadmeStatus([string] $Text, [string] $PackageId) {
                 $lead = $null
             } else {
                 $lead = if ($separate -and -not $frontsNext) { $null }
-                elseif ($lead -and ($part.ScopeJoin -or $part.Separator -in '—', '–', '-')) {
+                elseif ($lead) {
                     $lead.Ambiguous = $true
                     $lead
                 } elseif ($piece.Success -or $clause -match $qualifierStart -or $next.ScopeJoin) {
